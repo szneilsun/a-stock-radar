@@ -227,3 +227,17 @@
     gap: 6px;
   }
 }
+
+.event-entry { width: 100%; justify-content: flex-start; }
+.event-entry > svg { margin-left: auto; }
+.event-sheet-heading { padding: 24px 26px 18px; border-bottom: 1px solid var(--edge); }
+.event-tools { margin-top: 16px; }
+.event-tools .search { margin-left: auto; max-width: 280px; }
+.event-tools > small { color: var(--mute); }
+.event-sheet .event-full { margin: 0; padding: 20px 26px; border-bottom: 1px solid var(--edge); }
+.event-full:hover { background: var(--soft); }
+.event-sheet .event-empty { padding: 24px 26px; }
+@media (max-width: 600px) {
+  .event-sheet-heading, .event-sheet .event-full { padding: 16px; }
+  .event-tools .search { margin-left: 0; max-width: none; width: 100%; }
+}

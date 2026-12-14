@@ -82,17 +82,75 @@ const tooltip = {
   textStyle: { color: '#fff', fontSize: 12 },
   confine: true,
 };
+// A free-moving horizontal price reference, independent of the series price.
+function priceCrosshair(format = num) {
+  return {
+    show: true,
+    snap: false,
+    triggerTooltip: false,
+    lineStyle: { color: darkTheme.value ? '#c1cedd' : '#526174', width: 1, type: 'dashed' },
+    label: {
+      show: true,
+      precision: 2,
+      backgroundColor: '#34465c',
+      color: '#fff',
+      fontSize: 11,
+      padding: [4, 6],
+      formatter: ({ value }) => format(value),
+    },
+  };
+}
+const crossTooltip = () => ({
+  type: 'cross',
+  snap: false,
+  crossStyle: { color: darkTheme.value ? '#c1cedd' : '#526174', width: 1, type: 'dashed' },
+});
 const today = () => new Date(Date.now() + 28800000).toISOString().slice(0, 10);
 // Retain both session endpoints but omit the 90-minute lunch break.
 const slots = [570, 780].flatMap((start) =>
   Array.from({ length: 121 }, (_, i) => new Date((start + i) * 60000).toISOString().slice(11, 16)),
 );
+// Minute MACD (12, 26, 9), seeded with the first traded price of the session.
+// Missing/future slots stay empty and do not advance the EMA state.
+function minuteMacd(values) {
+  let fast, slow, signal = 0;
+  return values.map((point) => {
+    if (!point || !Number.isFinite(point.price)) return null;
+    const price = point.price;
+    fast = fast == null ? price : fast + (price - fast) * (2 / 13);
+    slow = slow == null ? price : slow + (price - slow) * (2 / 27);
+    const dif = fast - slow;
+    signal += (dif - signal) * (2 / 10);
+    return { dif, dea: signal, macd: 2 * (dif - signal) };
+  });
+}
+// Shared fine-grained scale for minute and candle MACD panels.
+function macdScale(macd) {
+  // Use finer, data-fitted ticks so small intraday moves remain readable.
+  const macdValues = macd.filter(Boolean).flatMap((m) => [m.dif, m.dea, m.macd]);
+  const macdLow = Math.min(0, ...macdValues);
+  const macdHigh = Math.max(0, ...macdValues);
+  const macdRange = macdHigh - macdLow || 0.006;
+  const rawInterval = (macdRange * 1.12) / 6;
+  const magnitude = 10 ** Math.floor(Math.log10(rawInterval));
+  const tickFactor = [1, 2, 2.5, 5, 10].find((n) => n * magnitude >= rawInterval);
+  const macdInterval = tickFactor * magnitude;
+  const macdMin = Math.floor((macdLow - macdRange * 0.06) / macdInterval) * macdInterval;
+  const macdMax = Math.ceil((macdHigh + macdRange * 0.06) / macdInterval) * macdInterval;
+  const macdPrecision = Math.min(6, Math.max(3, -Math.floor(Math.log10(macdInterval)) + (tickFactor === 2.5 ? 1 : 0)));
+  const macdNum = (v) => Number(v).toFixed(macdPrecision);
+  return { min: macdMin, max: macdMax, interval: macdInterval, format: macdNum };
+}
 function minuteOption({ points, previous }) {
   const dark = darkTheme.value;
   const blue = dark ? '#6bb6ff' : '#246fe5',
     gold = dark ? '#ffc15b' : '#bc7300';
   const byTime = new Map(points.map((p) => [p.time, p]));
   const values = slots.map((t) => byTime.get(t));
+  const macd = minuteMacd(values);
+  const latestMacd = macd.filter(Boolean).at(-1);
+  const { min: macdMin, max: macdMax, interval: macdInterval, format: macdNum } = macdScale(macd);
+  const purple = dark ? '#cb9bff' : '#8550c8';
   // Fit both curves in whole-cent ticks. A gap from yesterday need not occupy half the plot.
   const prices = points.flatMap((p) => [p.price, p.avg ?? p.price]);
   const low = Math.min(...prices),
@@ -109,7 +167,7 @@ function minuteOption({ points, previous }) {
     boundaryGap: false,
     axisLabel: {
       ...axis.axisLabel,
-      show: gridIndex === 1,
+      show: gridIndex === 2,
       interval: (i) => [0, 60, 120, 181, 241].includes(i),
       formatter: (t) => (t === '11:30' ? '11:30/13:00' : t),
       hideOverlap: true,
@@ -124,6 +182,7 @@ function minuteOption({ points, previous }) {
     min,
     max,
     interval: step,
+    axisPointer: priceCrosshair((v) => percent ? pct((v / previous - 1) * 100) : num(v)),
     axisLabel: {
       fontSize: 10,
       margin: 5,
@@ -156,19 +215,36 @@ function minuteOption({ points, previous }) {
     tooltip: {
       ...tooltip,
       trigger: 'axis',
+      axisPointer: crossTooltip(),
       formatter: (items) => {
         const p = values[items[0]?.dataIndex];
+        const m = macd[items[0]?.dataIndex];
         return p
-          ? `${p.time}\n分时价  ${num(p.price)}   ${pct((p.price / previous - 1) * 100)}${p.avg == null ? '' : '\n均价    ' + num(p.avg)}\n成交量  ${p.volume} 手`
+          ? `${p.time}\n分时价  ${num(p.price)}   ${pct((p.price / previous - 1) * 100)}${p.avg == null ? '' : '\n均价    ' + num(p.avg)}\n成交量  ${p.volume} 手${m ? '\nMACDFS(12,26,9)\nDIF  ' + macdNum(m.dif) + '   DEA  ' + macdNum(m.dea) + '   MACD  ' + macdNum(m.macd) : ''}`
           : '';
       },
     },
     grid: [
       { top: 14, height: 202 },
       { top: 254, height: 68 },
+      { top: 374, height: 150 },
     ].map((g) => ({ ...g, left: 51, right: 49 })),
-    title: { text: '成交量（手）', top: 226, left: 0, textStyle: { fontSize: 11, color: '#758396' } },
-    xAxis: [timeAxis(0), timeAxis(1)],
+    title: [
+      { text: '成交量（手）', top: 226, left: 0, textStyle: { fontSize: 11, color: '#758396' } },
+      {
+        text: 'MACDFS(12,26,9)', top: 338, left: 0,
+        subtext: latestMacd
+          ? `{dif|DIF ${macdNum(latestMacd.dif)}}  {dea|DEA ${macdNum(latestMacd.dea)}}  {macd|MACD ${macdNum(latestMacd.macd)}}`
+          : '',
+        itemGap: 4,
+        textStyle: { fontSize: 11, color: '#758396' },
+        subtextStyle: {
+          fontSize: 10,
+          rich: { dif: { color: gold }, dea: { color: purple }, macd: { color: latestMacd?.macd >= 0 ? red : green } },
+        },
+      },
+    ],
+    xAxis: [timeAxis(0), timeAxis(1), timeAxis(2)],
     yAxis: [
       scale(false),
       scale(true),
@@ -179,6 +255,13 @@ function minuteOption({ points, previous }) {
         min: 0,
         splitNumber: 2,
         axisLabel: { ...axis.axisLabel, formatter: (v) => (v >= 10000 ? +(v / 10000).toFixed(1) + '万' : v) },
+        splitLine: { lineStyle: { color: '#edf1f5' } },
+      },
+      {
+        ...axis,
+        type: 'value', gridIndex: 2,
+        min: macdMin, max: macdMax, interval: macdInterval,
+        axisLabel: { ...axis.axisLabel, fontSize: 10, formatter: macdNum },
         splitLine: { lineStyle: { color: '#edf1f5' } },
       },
     ],
@@ -213,6 +296,18 @@ function minuteOption({ points, previous }) {
         data: values.map((p) => p?.avg ?? null),
       },
       { type: 'bar', name: '成交量', data: volume, xAxisIndex: 1, yAxisIndex: 2, barWidth: '75%' },
+      {
+        type: 'bar', name: 'MACD', xAxisIndex: 2, yAxisIndex: 3, barWidth: '65%',
+        data: macd.map((m) => m && ({ value: m.macd, itemStyle: { color: m.macd >= 0 ? red : green } })),
+        markLine: {
+          symbol: 'none', silent: true, label: { show: false },
+          lineStyle: { color: gray, type: 'dashed', width: 1 }, data: [{ yAxis: 0 }],
+        },
+      },
+      ...[['DIF', 'dif', gold], ['DEA', 'dea', purple]].map(([name, key, color]) => ({
+        type: 'line', name, color, xAxisIndex: 2, yAxisIndex: 3,
+        data: macd.map((m) => m?.[key] ?? null), showSymbol: false, lineStyle: { width: 1.4 },
+      })),
     ],
   };
 }
@@ -539,6 +634,12 @@ const app = createApp({
     breadth() {
       return [1, 0, -1].map((n) => this.priced.filter((x) => Math.sign(x.pct) === n).length);
     },
+    medianChange() {
+      const changes = this.priced.map((s) => s.pct).filter(Number.isFinite).sort((a, b) => a - b);
+      if (!changes.length) return null;
+      const middle = Math.floor(changes.length / 2);
+      return changes.length % 2 ? changes[middle] : (changes[middle - 1] + changes[middle]) / 2;
+    },
     histogram() {
       const counts = Array(9).fill(0);
       for (const { pct: x } of this.priced)
@@ -714,7 +815,13 @@ const app = createApp({
         high = Math.max(...prices);
       const step = Math.max(0.01, Math.ceil((high - low) * 30) / 100);
       const floor = Math.floor(((low + high) / 2 - 2 * step) * 100) / 100;
-      const axes = this.showSignals ? [0, 1, 2, 3] : [0, 1];
+      // Warm up EMAs with all available history before selecting the visible window.
+      const macd = minuteMacd(this.chartBars.map((b) => ({ price: b.close }))).slice(-this.period);
+      const latestMacd = macd.filter(Boolean).at(-1);
+      const { min: macdMin, max: macdMax, interval: macdInterval, format: macdNum } = macdScale(macd);
+      const difColor = darkTheme.value ? '#ffc15b' : '#bc7300';
+      const deaColor = darkTheme.value ? '#cb9bff' : '#8550c8';
+      const axes = this.showSignals ? [0, 1, 2, 3, 4] : [0, 1, 2];
       const gridLine = { show: true, lineStyle: { color: '#e9edf1' } };
       const tick = (i) => (i + 1) % Math.ceil(days.length / 5) === 0 && i < days.length - 1;
       const xs = (i) => ({
@@ -749,38 +856,47 @@ const app = createApp({
       );
       const opt = {
         animation: false,
-        tooltip: { ...tooltip, trigger: 'axis' },
+        tooltip: { ...tooltip, trigger: 'axis', axisPointer: crossTooltip() },
         axisPointer: { link: [{ xAxisIndex: 'all' }] },
         grid: axes.map((i) => ({
-          top: [5, 294, 453, 556][i],
-          height: [289, 126, 72, 72][i],
-          left: 4,
-          right: 6,
+          top: [5, 294, 470, 659, 762][i],
+          height: [289, 126, 150, 72, 72][i],
+          left: 58,
+          right: 14,
           show: true,
           borderColor: '#e9edf1',
         })),
         title: axes.slice(1).map((i) => ({
-          text: ['', '成交量：' + money(volumes.at(-1)) + '手', '暗盘资金（万元）', '机构活跃度'][i],
+          text: ['', '成交量：' + money(volumes.at(-1)) + '手', 'MACD(12,26,9)', '暗盘资金（万元）', '机构活跃度'][i],
+          subtext: i === 2 && latestMacd
+            ? `{dif|DIF ${macdNum(latestMacd.dif)}}  {dea|DEA ${macdNum(latestMacd.dea)}}  {macd|MACD ${macdNum(latestMacd.macd)}}`
+            : '',
+          itemGap: 4,
+          subtextStyle: {
+            fontSize: 10,
+            rich: { dif: { color: difColor }, dea: { color: deaColor }, macd: { color: latestMacd?.macd >= 0 ? red : green } },
+          },
           left: 0,
-          top: [0, 301, 430, 533][i],
+          top: [0, 301, 432, 636, 739][i],
           textStyle: { color: '#868b90', fontWeight: 'normal', fontSize: 12 },
         })),
         xAxis: axes.map(xs),
         yAxis: axes.map((i) => ({
           ...axis,
+          axisPointer: priceCrosshair(i === 2 ? macdNum : i === 0 ? num : money),
           axisLabel: {
             ...axis.axisLabel,
             inside: true,
             show: i !== 1,
             margin: 3,
             backgroundColor: '#ffffffda',
-            formatter: (v, j) => (i ? money(v) : `{p${j}|${num(v)}}`),
+            formatter: (v, j) => (i === 2 ? macdNum(v) : i ? money(v) : `{p${j}|${num(v)}}`),
             rich: { p0: { verticalAlign: 'bottom' }, p4: { verticalAlign: 'top' } },
           },
           z: i === 0 ? 5 : 0,
-          min: i === 0 ? floor : undefined,
-          interval: i === 0 ? step : undefined,
-          max: i === 0 ? floor + 4 * step : i === 1 ? ({ max }) => max * 1.35 : undefined,
+          min: i === 0 ? floor : i === 2 ? macdMin : undefined,
+          interval: i === 0 ? step : i === 2 ? macdInterval : undefined,
+          max: i === 0 ? floor + 4 * step : i === 1 ? ({ max }) => max * 1.35 : i === 2 ? macdMax : undefined,
           scale: !i,
           gridIndex: i,
           splitNumber: i ? 2 : 4,
@@ -809,7 +925,7 @@ const app = createApp({
           },
           {
             type: 'bar',
-            ...pos(2),
+            ...pos(3),
             name: '暗盘（万）',
             data: rows.map((r) => ({
               value: r.dark == null ? null : +num(r.dark / 10000),
@@ -818,7 +934,7 @@ const app = createApp({
           },
           {
             type: 'bar',
-            ...pos(3),
+            ...pos(4),
             name: '活跃度',
             data: rows.map((r) => r.activity ?? null),
             color: '#457bd1',
@@ -832,6 +948,22 @@ const app = createApp({
         ],
       };
       if (!this.showSignals) opt.series.length = 2;
+      opt.series.push(
+        {
+          type: 'bar', name: 'MACD', ...pos(2), barWidth: '65%', barMaxWidth: 42,
+          data: macd.map((m) => m && ({ value: m.macd, itemStyle: { color: m.macd >= 0 ? red : green } })),
+          tooltip: { valueFormatter: macdNum },
+          markLine: {
+            symbol: 'none', silent: true, label: { show: false },
+            lineStyle: { color: gray, type: 'dashed', width: 1 }, data: [{ yAxis: 0 }],
+          },
+        },
+        ...[['DIF', 'dif', difColor], ['DEA', 'dea', deaColor]].map(([name, key, color]) => ({
+          type: 'line', name, color, ...pos(2), showSymbol: false,
+          data: macd.map((m) => m?.[key] ?? null), lineStyle: { width: 1.4 },
+          tooltip: { valueFormatter: macdNum },
+        })),
+      );
       Object.entries(this.maColors).forEach(([n, color]) =>
         opt.series.push({
           type: 'line',
@@ -893,12 +1025,15 @@ const app = createApp({
       return {
         animation: false,
         grid: { left: 1, right: 2, top: 4, bottom: 3 },
-        xAxis: { type: 'category', show: false, boundaryGap: false },
+        xAxis: { type: 'category', data: slots, show: false, boundaryGap: false },
         yAxis: { show: false, scale: true },
         series: [
           {
             type: 'line',
-            data: idx.spark,
+            data: slots.map((time) => {
+              const i = idx.sparkTimes.indexOf(time);
+              return i < 0 ? null : idx.spark[i];
+            }),
             symbol: 'none',
             lineStyle: { color, width: 1.8 },
             areaStyle: {

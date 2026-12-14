@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>资金雷达 · A股研究台</title>
-    <link rel="icon" href="data:," />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2232%22%20height%3D%2232%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23148879%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M19.07%204.93A10%2010%200%200%200%206.99%203.34%22%2F%3E%3Cpath%20d%3D%22M4%206h.01%22%2F%3E%3Cpath%20d%3D%22M2.29%209.62A10%2010%200%201%200%2021.31%208.35%22%2F%3E%3Cpath%20d%3D%22M16.24%207.76A6%206%200%201%200%208.23%2016.67%22%2F%3E%3Cpath%20d%3D%22M12%2018h.01%22%2F%3E%3Cpath%20d%3D%22M17.99%2011.66A6%206%200%200%201%2015.77%2016.67%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%222%22%2F%3E%3Cpath%20d%3D%22m13.41%2010.59%205.66-5.66%22%2F%3E%3C%2Fsvg%3E" />
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/funds.css" />
     <link rel="stylesheet" href="/pulse.css" />
@@ -141,10 +141,10 @@
                 </div>
               </div>
               <chart
-                v-if="idx.spark?.length>1"
+                v-if="idx.spark?.length>1 && idx.sparkDate===idx.asof?.slice(0,10)"
                 :option="spark(idx)"
                 class="spark"
-                title="近 20 个交易日走势"
+                :title="idx.sparkDate+' 当日分时走势 · 更新至 '+idx.sparkTimes.at(-1)"
               ></chart>
             </a>
           </div>
@@ -185,7 +185,9 @@
             </section>
             <section>
               <div class="cap line">
-                <h2>涨跌分布</h2>
+                <h2 class="distribution-heading">涨跌分布
+                  <span class="median-change" :class="tone(medianChange)" title="当前行情样本的有效涨跌幅排序后取中间值；样本数为偶数时取中间两项的平均值">（涨跌中位数：{{pct(medianChange)}}）</span>
+                </h2>
                 <div class="push"></div>
                 <small>行情样本 {{priced.length}} 只</small>
               </div>
@@ -407,16 +409,15 @@
         </template>
       </main>
       <main v-if="reading&&!code" class="wrap reader">
-        <div class="line stock-nav">
-          <button @click="go(0)"><i-c n="ChevronLeft"></i-c>市场总览</button> / 盘前研报速递
-          <button class="push" @click="refreshIssue" :disabled="issueBusy" title="刷新晨报"><i-c :class="{spin:issueBusy}" n="RefreshCw"></i-c></button>
-          <div class="calendar">
-            <button class="box" @click="calendar=!calendar" aria-label="选择日期">{{issue.day||'选择日期'}}<i-c n="ChevronDown"></i-c></button>
-            <div v-if="calendar">
-              <div class="line"><button @click="monthIndex++" :disabled="monthIndex+1>=months.length" aria-label="上个月"><i-c n="ChevronLeft"></i-c></button><b>{{months[monthIndex]}}</b><button @click="monthIndex--" :disabled="!monthIndex" aria-label="下个月"><i-c n="ChevronRight"></i-c></button></div>
-              <div class="month"><small v-for="d in '一二三四五六日'">{{d}}</small><button v-for="d in monthDays" :disabled="!issue.dates.includes(d)" :class="{chosen:d===issue.day}" @click="changeIssue(d)">{{d?Number(d.slice(-2)):''}}</button></div>
-            </div>
-          </div>
+        <div class="title line flex reader-heading">
+          <h1>盘前研报速递</h1>
+          <select v-if="issue.dates.length" :value="issue.day===issue.dates[0]?'':issue.day" aria-label="研报日期" :disabled="issueBusy" @change="changeIssue($event.target.value)">
+            <option value="">最新 · {{issue.dates[0]}}</option>
+            <option v-for="day in issue.dates.slice(1)" :key="day" :value="day">{{day}}</option>
+          </select>
+          <div class="push"></div>
+          <small v-if="issue.time">发布于 {{issue.time}}</small>
+          <button class="box" @click="refreshIssue" :disabled="issueBusy" title="刷新晨报"><i-c :class="{spin:issueBusy}" n="RefreshCw"></i-c>刷新</button>
         </div>
         <div class="warning" v-if="issueError">{{issueError}}</div>
         <section class="edition" v-if="issue.day">
@@ -573,7 +574,7 @@
               </div>
               <chart
                 class="candles"
-                :style="{height:showSignals?'658px':'450px'}"
+                :style="{height:showSignals?'864px':'650px'}"
                 v-if="chartBars.length"
                 :option="candle"
               ></chart>

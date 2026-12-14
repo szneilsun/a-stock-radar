@@ -1471,7 +1471,7 @@ code {
   }
 }
 .minutes {
-  height: 354px;
+  height: 558px;
 }
 .minute-key {
   display: flex;
@@ -1496,7 +1496,7 @@ code {
   border-top: 1px dashed #8492a4;
 }
 .candles {
-  height: 448px;
+  height: 650px;
 }
 .warning,
 .toast {
@@ -1996,5 +1996,36 @@ code {
   }
   .title:has(.market-tabs) small {
     display: none;
+  }
+}
+
+.distribution-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+.median-change {
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.reader .reader-heading {
+  padding: 14px 0;
+  gap: 10px;
+}
+.reader-heading select {
+  max-width: none;
+}
+.reader-heading > small {
+  color: var(--mute);
+}
+@media (max-width: 600px) {
+  .reader-heading > small {
+    order: 4;
+    flex-basis: 100%;
+    text-align: right;
   }
 }

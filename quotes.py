@@ -439,7 +439,8 @@ def snapshot():
     deadline = monotonic() + 12
     with ThreadPoolExecutor(max_workers=9) as pool:
         market = pool.submit(_quotes, _INDICES)
-        sparks = {s: pool.submit(_daily, s, 20) for s in _INDICES}
+        sparks = {s: pool.submit(intraday, s) for s in _INDICES}
+        sessions = pool.submit(_daily, _INDICES[0], 20)
         flows = [pool.submit(_market_minutes, s) for s in ("sh000001", "sz399001", "bj899050")]
         initials = {}
         symbols = _universe(initials)
@@ -449,16 +450,23 @@ def snapshot():
             if s not in quotes:
                 raise ValueError("Missing index " + s)
             stamp, item = quotes[s]
+            # Card sparklines are the quote session's minute prices, never daily closes.
+            item.update(spark=[], sparkDate=None, sparkTimes=[])
             try:
-                bars = sparks[s].result()
+                chart = sparks[s].result()
+                if chart["date"] == stamp[:10] and chart["points"]:
+                    item.update(
+                        spark=[point["price"] for point in chart["points"]],
+                        sparkDate=chart["date"],
+                        sparkTimes=[point["time"] for point in chart["points"]],
+                    )
             except _ERRORS:
-                try:
-                    bars = history(s)[-20:]
-                except _ERRORS:
-                    bars = []
-            item["spark"] = [bar["close"] for bar in bars]
+                pass
             if s == _INDICES[0]:
-                item["sessions"] = [bar["date"] for bar in bars]
+                try:
+                    item["sessions"] = [bar["date"] for bar in sessions.result()]
+                except _ERRORS:
+                    item["sessions"] = []
             indices.append(item)
             stamps.append(stamp)
 

@@ -1,7 +1,7 @@
 const closeReview = {
   props: ['auto'],
   emits: ['stock', 'index', 'view'],
-  data: () => ({ r: null, busy: false, error: '', timer: null }),
+  data: () => ({ r: null, busy: false, error: '', timer: null, eventsOpen: false, eventTopic: '', eventQuery: '' }),
   mounted() {
     this.load(history.state?.recapDay || '');
     this.timer = setInterval(() => {
@@ -12,6 +12,15 @@ const closeReview = {
     clearInterval(this.timer);
   },
   computed: {
+    eventItems() {
+      return (this.r?.allEvents || this.r?.events || []).filter((e) =>
+        (!this.eventTopic || e.topic === this.eventTopic) &&
+        (!this.eventQuery.trim() || [e.title, e.source, e.topic].join(' ').toLowerCase().includes(this.eventQuery.trim().toLowerCase()))
+      );
+    },
+    eventTopics() {
+      return [...new Set((this.r?.allEvents || this.r?.events || []).map((e) => e.topic))];
+    },
     historyDay() {
       return this.r?.day === this.r?.dates?.[0] ? '' : this.r?.day || '';
     },
@@ -54,6 +63,12 @@ const closeReview = {
     },
   },
   methods: {
+    openEvents() {
+      this.eventsOpen = true;
+      this.eventQuery = this.eventTopic = '';
+      this.load(this.historyDay, true);
+      window.scrollTo(0, 0);
+    },
     num: (v) => num(v),
     pct: (v) => pct(v),
     tone: (v) => tone(v),
@@ -76,7 +91,8 @@ const closeReview = {
   },
   template: `<main class="wrap recap">
     <div class="title line flex">
-      <h1>盘后复盘</h1>
+      <button v-if="eventsOpen" class="box" @click="eventsOpen=false" title="返回盘后复盘"><i-c n="ChevronLeft"></i-c>返回</button>
+      <h1>{{eventsOpen?'重大事件':'盘后复盘'}}</h1>
       <select v-if="r?.day" :value="historyDay" aria-label="复盘日期" :disabled="busy" @change="load($event.target.value)">
         <option value="">最新 · {{r.dates[0]}}</option>
         <option v-for="day in r.dates.slice(1)" :value="day">{{day}}</option>
@@ -89,7 +105,26 @@ const closeReview = {
     <p v-if="!r?.day">{{busy?'正在汇总收盘数据…':error?'暂未取得复盘数据':'暂无收盘存档，交易日收盘后生成'}}</p>
     <template v-else>
       <div v-if="r.failed?.length" class="warning">{{r.failed.join('、')}}未能更新</div>
-      <section class="recap-sheet">
+      <section v-if="eventsOpen" class="recap-sheet event-sheet">
+        <div class="event-sheet-heading">
+          <h2>{{r.day}} · 当日事件汇总</h2>
+          <p>汇总已接入公开新闻源的政策、货币、监管及市场事件，不代表全网所有新闻。</p>
+          <div class="line flex event-tools">
+            <div class="segments">
+              <button :class="{on:!eventTopic}" @click="eventTopic=''">全部</button>
+              <button v-for="topic in eventTopics" :key="topic" :class="{on:eventTopic===topic}" @click="eventTopic=topic">{{topic}}</button>
+            </div>
+            <label class="search"><i-c n="Search"></i-c><input type="search" v-model="eventQuery" placeholder="搜索事件或来源" aria-label="搜索重大事件"></label>
+            <small>共 {{eventItems.length}} 条</small>
+          </div>
+        </div>
+        <a class="recap-event event-full" v-for="e in eventItems" :key="e.url" :href="e.url" target="_blank" rel="noopener noreferrer">
+          <small>{{e.time.slice(11)}}<br>{{e.topic}}</small>
+          <span>{{e.title}}<small>{{e.source}}</small></span><i-c n="ArrowUpRight" :s="16"></i-c>
+        </a>
+        <p v-if="!eventItems.length" class="event-empty">{{busy?'正在获取当日事件…':eventQuery||eventTopic?'没有匹配的事件':'暂无可核对的当日事件'}}</p>
+      </section>
+      <section v-else class="recap-sheet">
         <div class="recap-intro">
           <h2>{{headline}}</h2>
           <p>{{r.flow.scope}}成交额 {{yi(r.flow.amount)}}元<template v-if="change!=null">，较上一交易日{{change===0?'持平':(change>0?'增加':'减少')+yi(Math.abs(change))+'元'}}</template>。沪深成交样本中，{{r.up}} 只上涨，{{r.flat}} 只平盘，{{r.down}} 只下跌，涨跌幅中位数为 {{pct(r.median)}}。<template v-if="strong.length">{{strong.map(s=>s.name).join('、')}}涨幅居前。</template></p>
@@ -103,7 +138,7 @@ const closeReview = {
         <div class="recap-columns">
           <div>
             <article>
-              <h2>重大事件 <small>当日要闻</small></h2>
+              <h2><button class="event-entry" @click="openEvents">重大事件 <small>查看全部</small><i-c n="ChevronRight" :s="16"></i-c></button></h2>
               <a class="recap-event" v-for="e in r.events" :href="e.url" target="_blank" rel="noopener noreferrer">
                 <small>{{e.time.slice(11)}}<br>{{e.topic}}</small>
                 <span>{{e.title}}<small>{{e.source}}</small></span><i-c n="ArrowUpRight" :s="15"></i-c>

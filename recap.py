@@ -67,7 +67,7 @@ def enrich(report, cached, cutoff):
         for kind in ("ZT", "ZB", "DT"):
             if kind in cached:
                 pools[kind] = cached[kind]
-    events = {e["url"]: e for e in report.get("events", [])}
+    events = {e["url"]: e for e in report.get("allEvents", report.get("events", []))}
     failed = []
     with ThreadPoolExecutor(7) as pool:
         jobs = {k: pool.submit(limits.fetch, day, k) for k in ("ZT", "ZB", "DT") if k not in pools}
@@ -93,6 +93,7 @@ def enrich(report, cached, cutoff):
         selected.extend(sorted(rows, key=lambda e: e["time"], reverse=True)[:2])
     report.update(
         events=sorted(selected, key=lambda e: e["time"], reverse=True),
+        allEvents=sorted(events.values(), key=lambda e: e["time"], reverse=True),
         pools=pools,
         failed=failed,
         updated=cutoff,
