@@ -1,0 +1,584 @@
+"""Local-only A-share research dashboard, Python 3.9+."""
+
+import concurrent.futures as futures
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import archive
+import briefing
+import engine
+import funds
+import indicators
+import limits
+import pulse
+import quotes
+import recap
+import research
+import simulation
+
+ROOT = Path(__file__).resolve().parent
+VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
+DATA = Path(os.getenv("RADAR_DATA", ROOT / ".local"))
+DATA.mkdir(exist_ok=True, parents=True)
+store = indicators.Store(str(DATA / "radar.sqlite"))
+lab = archive.Archive(DATA / "lab.sqlite")
+TZ = timezone(timedelta(hours=8))
+feeds = {"dark": os.getenv("RADAR_DARK_URL"), "gs": os.getenv("RADAR_GS_URL")}
+state = {k: {"status": "等待更新" if v else "未接入"} for k, v in dict(feeds, quotes=True).items()}
+locks = {k: threading.Lock() for k in state}
+pool = futures.ThreadPoolExecutor(4)
+brief_lock = threading.Lock()
+limit_lock = threading.Lock()
+recap_lock = threading.Lock()
+index_lock = threading.Lock()
+
+
+def load(path, fallback):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return fallback
+
+
+def save(path, value):
+    tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(value, ensure_ascii=False, allow_nan=False))
+    tmp.replace(path)
+
+
+def now():
+    return datetime.now(TZ)
+
+
+def system_appearance():
+    if sys.platform != "darwin":
+        return None
+    try:
+        result = subprocess.run(
+            ["/usr/bin/defaults", "read", "-g", "AppleInterfaceStyle"],
+            capture_output=True,
+            text=True,
+            timeout=1,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    # macOS removes AppleInterfaceStyle when switching back to light.
+    if result.returncode == 1 and "does not exist" in result.stderr:
+        return "light"
+    value = result.stdout.strip().lower()
+    return value if result.returncode == 0 and value in ("light", "dark") else None
+
+
+def trading():
+    dt = now()
+    t = dt.strftime("%H:%M")
+    return dt.weekday() < 5 and ("09:25" <= t <= "11:32" or "13:00" <= t <= "15:05")
+
+
+def cache():
+    snapshot = load(DATA / "market.json", None) or load(
+        ROOT / "initial.json", {"indices": [], "stocks": [], "asof": ""}
+    )
+    snapshot["stocks"] = [r for r in snapshot["stocks"] if r["amount"] > 0]
+    return snapshot
+
+
+def sync(key):
+    if not locks[key].acquire(False):
+        return
+    try:
+        state[key] = {"status": "更新中"}
+        if key == "quotes":
+            result = quotes.snapshot()
+            if not result["stocks"] or not result["indices"] or result["asof"] < cache()["asof"]:
+                raise ValueError("empty or outdated snapshot")
+            save(DATA / "market.json", result)
+            if result["asof"][11:16] >= "15:00":
+                pool.submit(close_review, "", False, result)
+            if sum("openedDown" in s for s in result["stocks"]) > 3000:
+                save(
+                    DATA / ("touches-" + result["asof"][:10] + ".json"),
+                    dict(
+                        asof=result["asof"],
+                        opened=[s for s in result["stocks"] if s.get("openedDown")],
+                        st=[s for s in result["stocks"] if s.get("stPool")],
+                    ),
+                )
+        else:
+            rows = indicators.pull(feeds[key])
+            if not rows or not store.import_rows(rows):
+                raise ValueError("empty feed")
+        state[key] = {"status": "同步成功", "at": now().strftime("%m-%d %H:%M:%S")}
+    except Exception as error:
+        state[key] = {"status": "更新失败", "error": type(error).__name__}
+    finally:
+        locks[key].release()
+
+
+def refresh():
+    return [pool.submit(sync, k) for k in state if k == "quotes" or feeds[k]]
+
+
+def schedule():
+    refresh()
+    while True:
+        base = DATA / "concepts.json" if (DATA / "concepts.json").exists() else ROOT / "concepts.json"
+        if not base.exists() or time.time() - base.stat().st_mtime > 86400:
+            pool.submit(update_concepts)
+        time.sleep(90)
+        if trading():
+            refresh()
+
+
+def update_concepts():
+    marker = DATA / "concepts.attempt"
+    if marker.exists() and time.time() - marker.stat().st_mtime < 3600:
+        return
+    marker.touch()
+    try:
+        save(DATA / "concepts.json", research.concepts())
+    except Exception as err:
+        print("概念更新失败，保留原有分类", type(err).__name__, flush=True)
+
+
+DETAIL_CODE = re.compile(r"(?:60|68|00|30)[0-9]{4}|920[0-9]{3}")
+
+
+def f10(code, section, refresh=False):
+    if not DETAIL_CODE.fullmatch(code) or section not in research.F10:
+        raise ValueError("股票代码或栏目无效")
+    path = DATA / f"f10-{code}-{section}.json"
+    old = load(path, None)
+    if old and not refresh and time.time() - path.stat().st_mtime < 21600:
+        return old
+    try:
+        result = dict(items=research.fundamentals(code, section), at=now().strftime("%Y-%m-%d %H:%M"))
+        save(path, result)
+        return result
+    except Exception:
+        if old:
+            return dict(old, stale=True)
+        raise ValueError("暂无可用资料，请稍后重试")
+
+
+def index_list():
+    with index_lock:
+        path = DATA / "indices.json"
+        old = load(path, None)
+        if old and time.time() - path.stat().st_mtime < 90:
+            return old
+        try:
+            result = dict(items=quotes.index_directory(), at=now().strftime("%Y-%m-%d %H:%M"))
+            save(path, result)
+            return result
+        except quotes._ERRORS:
+            if old:
+                return dict(old, stale=True)
+            raise ValueError("指数目录暂不可用，请稍后重试")
+
+
+def articles(code):
+    index = quotes.INDEX_CODE.fullmatch(code)
+    if not index and not DETAIL_CODE.fullmatch(code):
+        raise ValueError("股票代码无效")
+    path = DATA / f"news-{code}.json"
+    old = load(path, None)
+    if old and time.time() - path.stat().st_mtime < 600:
+        return old
+    if index:
+        source = index_list()["items"]
+    else:
+        snapshot = cache()
+        source = snapshot["stocks"] + snapshot.get("listingExtra", [])
+    name = next((s["name"] for s in source if s["code"] == code), "")
+    try:
+        result = dict(items=research.news(code, name), at=now().strftime("%Y-%m-%d %H:%M"))
+        save(path, result)
+        return result
+    except Exception:
+        if old:
+            return dict(old, stale=True)
+        raise ValueError("新闻源暂不可用，请稍后重试")
+
+
+def history(code):
+    if not quotes.INDEX_CODE.fullmatch(code) and not DETAIL_CODE.fullmatch(code):
+        raise ValueError("股票代码无效")
+    path = DATA / (code + ".json")
+    old = load(path, [])
+    if old and time.time() - path.stat().st_mtime < (90 if trading() else 900):
+        return old
+    try:
+        bars = quotes.history(code)
+        if bars:
+            save(path, bars)
+            return bars
+    except Exception:
+        pass
+    return old
+
+
+def close_review(day="", force=False, snapshot=None):
+    with recap_lock:
+        snap = snapshot or cache()
+        current = snap["asof"][:10] if snap["asof"][11:16] >= "15:00" else ""
+        dates = {p.stem[6:] for p in DATA.glob("close-????-??-??.json")}
+        if current:
+            dates.add(current)
+        if not dates:
+            return dict(dates=[], day="")
+        day = day or max(dates)
+        if day not in dates:
+            raise ValueError("该交易日没有收盘存档")
+        path = DATA / f"close-{day}.json"
+        report = load(path, {})
+        if day == current and report.get("asof", "") <= snap["asof"]:
+            report.update(recap.summarize(snap))
+            save(path, report)
+        stamp = now().strftime("%Y-%m-%d %H:%M")
+        if (
+            force
+            or not report.get("updated")
+            or (
+                day == stamp[:10]
+                and stamp
+                >= (datetime.fromisoformat(report["updated"]) + timedelta(minutes=10)).strftime(
+                    "%Y-%m-%d %H:%M"
+                )
+            )
+        ):
+            recap.enrich(report, load(DATA / f"limits-{day}.json", {}), stamp)
+            save(path, report)
+        return dict(report, dates=sorted(dates, reverse=True))
+
+
+def outlook(day="", force=False):
+    with brief_lock:
+        index = DATA / "issues.json"
+        dates = load(index, {})
+        stale = False
+        if force or not dates or time.time() - index.stat().st_mtime > 600:
+            try:
+                found = briefing.issues(now())
+                if not found:
+                    raise ValueError("暂无晨报")
+                dates.update(found)
+                save(index, dates)
+            except Exception:
+                stale = True
+        if not dates:
+            raise ValueError("晨报目录暂不可用")
+        day = day or max(dates)
+        if day not in dates:
+            raise ValueError("该日暂无晨报")
+        path = DATA / f"brief-{day}.json"
+        issue = load(path, {})
+        failures = []
+        with futures.ThreadPoolExecutor(2) as workers:
+            tasks = {
+                k: workers.submit(fn, arg)
+                for k, fn, arg in (
+                    ("news", briefing.digest, dates[day]["url"]),
+                    ("reports", briefing.brokers, day),
+                )
+                if force or k not in issue
+            }
+            for key, task in tasks.items():
+                try:
+                    issue[key] = task.result()
+                except Exception:
+                    failures.append("晨报" if key == "news" else "券商研报")
+        if tasks and issue:
+            save(path, issue)
+        return dict(
+            **dates[day], **issue, dates=sorted(dates, reverse=True), day=day, stale=stale, failures=failures
+        )
+
+
+def short_market(force=False):
+    with limit_lock:
+        snap = cache()
+        day = snap["asof"][:10]
+        if not day or not snap["indices"]:
+            return []
+        sessions = snap["indices"][0].get("sessions") or [r["date"] for r in history("sh000001")]
+        days = [day] + sorted((d for d in sessions if d < day), reverse=True)[:2]
+        result = []
+        with futures.ThreadPoolExecutor(5) as workers:
+            tasks = {}
+            for i, d in enumerate(days):
+                path = DATA / f"limits-{d}.json"
+                row = load(path, {"day": d})
+                result.append(row)
+                fresh = row.get("at", "") >= d + " 15:05" or (
+                    path.exists() and time.time() - path.stat().st_mtime < 85
+                )
+                for k in ["ZT"] if i == 2 else ["ZT", "ZB", "DT"]:
+                    if k not in row or not fresh or (force and i == 0):
+                        tasks[i, k] = workers.submit(limits.fetch, d, k)
+            for (i, k), task in tasks.items():
+                try:
+                    result[i][k] = task.result()
+                except Exception:
+                    result[i].setdefault("failed", []).append(k)
+            for i, row in enumerate(result):
+                if i and row.get("ZT") and row["ZT"] == result[i - 1].get("ZT"):
+                    row.pop("ZT")
+                    row.setdefault("failed", []).append("ZT")
+                if not row.get("failed") and any(j == i for j, k in tasks):
+                    row["at"] = now().strftime("%Y-%m-%d %H:%M:%S")
+                    save(DATA / f"limits-{row['day']}.json", row)
+                touches = load(DATA / f"touches-{row['day']}.json", {})
+                if touches and (not i or touches["asof"][11:] >= "15:00"):
+                    row.update(touches)
+        return result
+
+
+def dashboard(selected=None):
+    snap = cache()
+    rows = store.all_rows()
+    available = sorted({r["date"] for r in rows}, reverse=True)
+    day = selected or snap["asof"][:10] or (available[0] if available else "")
+    if selected and selected not in available:
+        raise ValueError("未找到所选日期的指标")
+    dates = [day]
+    if rows:
+        bars = history("sh000001")
+        if bars:
+            dates = sorted({r["date"] for r in bars if r["date"] <= day} | {day})
+    universe = snap["stocks"]
+    if day != snap["asof"][:10]:
+        # Historical rows can use current names, never current prices or volumes.
+        snap.pop("listingExtra", None)
+        present = {r["code"] for r in rows if r["date"] == day}
+        universe = [dict(code=r["code"], name=r.get("name")) for r in universe if r["code"] in present]
+    stocks = engine.screen(rows, universe, dates) if day else []
+    return dict(
+        snap,
+        version=VERSION,
+        stocks=stocks,
+        feeds=state,
+        rules=engine.RULES,
+        strategies=engine.STRATEGIES,
+        trading=trading(),
+        imported=len(rows),
+        day=day,
+        dates=available,
+        provider="腾讯行情、巨潮资讯、东方财富",
+        scope="沪深 A 股成交样本",
+        last={
+            key: max(
+                (
+                    r["date"] + " " + r["dark_time" if key == "dark" else "gs_time"]
+                    for r in rows
+                    if r.get(key) is not None
+                ),
+                default="",
+            )
+            for key in ("dark", "gs", "activity")
+        },
+    )
+
+
+def backtest(body):
+    rows = store.all_rows()
+    codes = sorted({r["code"] for r in rows})
+    if not codes:
+        raise ValueError("尚无历史指标，请先导入收盘数据")
+    if body.get("code"):
+        codes = [body["code"]]
+        rows = [r for r in rows if r["code"] in codes]
+    if len(codes) > 80:
+        raise ValueError("单次在线回测限 80 只股票，请指定股票代码")
+    with futures.ThreadPoolExecutor(5) as executor:
+        bars = dict(zip(codes, executor.map(history, codes)))
+    if not all(bars.values()):
+        raise ValueError("部分股票日线不可用，未计算回测")
+    days = int(body["days"])
+    if (
+        days not in [1, 3, 5, 10, 20]
+        or body["strategy"] not in engine.STRATEGIES
+        or body["start"] > body["end"]
+    ):
+        raise ValueError("请检查策略、日期或持有天数")
+    calendar = [bar["date"] for bar in history("sh000001")]
+    if not calendar:
+        raise ValueError("无法核对交易日历，请稍后重试")
+    return engine.backtest(rows, bars, body["strategy"], days, body["start"], body["end"], calendar=calendar)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, data, status=200, mime="application/json"):
+        if not isinstance(data, bytes):
+            data = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store" if "json" in mime else "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def dispatch(self):
+        host = self.headers.get("Host", "")
+        if (
+            host
+            not in ("localhost:" + str(self.server.server_port), "127.0.0.1:" + str(self.server.server_port))
+            or self.headers.get("Origin", "http://" + host) != "http://" + host
+        ):
+            return self.reply({"error": "仅限本机访问"}, 403)
+        route = urlsplit(self.path)
+        p = route.path
+        if self.command == "POST":
+            if self.headers.get_content_type() != "application/json":
+                raise ValueError("需要 JSON 格式")
+            size = int(self.headers["Content-Length"])
+            if not 0 < size <= 32 * 1024 * 1024:
+                raise ValueError("请求大小须在 32 MB 内")
+            body = json.loads(self.rfile.read(size))
+            if p == "/api/import":
+                return self.reply({"count": store.import_rows(body["rows"])})
+            if p == "/api/refresh":
+                futures.wait(refresh(), timeout=15)
+                return self.reply(dashboard(body.get("date")))
+            if p == "/api/backtest":
+                return self.reply(backtest(body))
+            if p == "/api/lab":
+                action = body["action"]
+                if action == "sync":
+                    return self.reply(lab.start(body))
+                if action == "stop":
+                    lab.job["stop"] = True
+                    return self.reply(lab.job.copy())
+                if action == "run":
+                    return self.reply(simulation.run(lab, body, store.all_rows()))
+                if action in ("create", "step"):
+                    return self.reply(simulation.paper(lab, body))
+                raise ValueError("未知研究操作")
+        elif p == "/api/version":
+            return self.reply({"name": "radar", "version": VERSION})
+        elif p == "/api/appearance":
+            return self.reply({"theme": system_appearance()})
+        elif p == "/api/lab":
+            return self.reply(lab.status())
+        elif p in ("/api/funds", "/api/pulse"):
+            params = {k: v[0] for k, v in parse_qs(route.query).items()}
+            return self.reply((funds if p == "/api/funds" else pulse).query(params, DATA))
+        elif p == "/api/market":
+            return self.reply(dashboard(parse_qs(route.query).get("date", [None])[0]))
+        elif p == "/api/recap":
+            query = parse_qs(route.query)
+            return self.reply(close_review(query.get("date", [""])[0], "refresh" in query))
+        elif p == "/api/outlook":
+            query = parse_qs(route.query)
+            return self.reply(outlook(query.get("date", [""])[0], "refresh" in query))
+        elif p == "/api/short":
+            return self.reply(short_market("refresh" in parse_qs(route.query)))
+        elif p == "/api/concepts":
+            return self.reply(
+                load(DATA / "concepts.json", None) or load(ROOT / "concepts.json", {"groups": {}})
+            )
+        elif p == "/api/indices":
+            code = parse_qs(route.query).get("code", [""])[0]
+            if not code:
+                return self.reply(index_list())
+            if not quotes.INDEX_CODE.fullmatch(code):
+                raise ValueError("指数代码无效")
+            try:
+                return self.reply(quotes._quotes([code])[code][1])
+            except quotes._ERRORS:
+                item = next((i for i in index_list()["items"] if i["code"] == code), None)
+                return self.reply(item or {"error": "暂无指数行情"}, 200 if item else 404)
+        elif p == "/api/beijing":
+            code = parse_qs(route.query).get("code", [""])[0]
+            if not re.fullmatch(r"920[0-9]{3}", code):
+                raise ValueError("北交所代码无效")
+            symbol = "bj" + code
+            try:
+                stamp, item = quotes._quotes([symbol])[symbol]
+                return self.reply(dict(item, asof=stamp))
+            except (OSError, KeyError, ValueError):
+                return self.reply({"error": "北交所报价暂不可用"}, 502)
+        elif p == "/api/f10":
+            query = parse_qs(route.query)
+            return self.reply(
+                f10(query.get("code", [""])[0], query.get("section", [""])[0], "refresh" in query)
+            )
+        elif p == "/api/news":
+            return self.reply(articles(parse_qs(route.query)["code"][0]))
+        elif p == "/api/indicators":
+            code = parse_qs(route.query).get("code", [""])[0]
+            return self.reply({"rows": [r for r in store.all_rows() if not code or r["code"] == code]})
+        elif p == "/api/series":
+            query = parse_qs(route.query)
+            try:
+                bars = quotes.price_series(query["code"][0], query["unit"][0], query["adjust"][0])
+            except quotes._ERRORS:
+                return self.reply({"error": "该周期行情暂不可用"}, 502)
+            return self.reply({"bars": bars})
+        elif p == "/api/history":
+            return self.reply({"bars": history(parse_qs(route.query)["code"][0])})
+        elif p == "/api/intraday":
+            code = parse_qs(route.query)["code"][0]
+            if not quotes.INDEX_CODE.fullmatch(code) and not DETAIL_CODE.fullmatch(code):
+                raise ValueError("股票代码无效")
+            try:
+                chart = (
+                    quotes.latest_intraday(code, now())
+                    if DETAIL_CODE.fullmatch(code)
+                    else quotes.intraday(code)
+                )
+            except quotes._ERRORS:
+                return self.reply({"error": "暂时无法获取分时行情"}, 502)
+            return self.reply(chart)
+        elif p == "/guide":
+            return self.reply((ROOT / "数据接入.md").read_bytes(), mime="text/plain")
+        elif re.fullmatch(r"/[\w.-]+\.(js|html|css)", p) or p == "/":
+            file = ROOT / "web" / (p[1:] or "index.html")
+            if file.is_file():
+                return self.reply(
+                    file.read_bytes(),
+                    mime={".js": "text/javascript", ".css": "text/css", ".html": "text/html"}[file.suffix],
+                )
+        self.reply({"error": "未找到该资源"}, 404)
+
+    def do_GET(self):
+        try:
+            self.dispatch()
+        except (ValueError, KeyError, TypeError, IndexError) as exc:
+            self.reply({"error": str(exc)[:220]}, 400)
+        except (ConnectionResetError, BrokenPipeError):
+            pass
+        except Exception:
+            import traceback
+
+            traceback.print_exc()
+            self.reply({"error": "本地服务处理失败，请检查运行日志"}, 500)
+
+    do_POST = do_GET
+
+
+class RadarServer(ThreadingHTTPServer):
+    # A page reload can overlap chart, quote and four independent F10 requests.
+    request_queue_size = 64
+
+
+if __name__ == "__main__":
+    server = RadarServer(("127.0.0.1", int(os.getenv("RADAR_PORT", "8765"))), Handler)
+    threading.Thread(target=schedule, daemon=True).start()
+    print(f"资金雷达 v{VERSION} http://127.0.0.1:{server.server_port}", flush=True)
+    with server:
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass

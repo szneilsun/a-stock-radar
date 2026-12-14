@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>资金雷达 · A股研究台</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/funds.css" />
+    <link rel="stylesheet" href="/pulse.css" />
+    <link rel="stylesheet" href="/extras.css" />
+    <link rel="stylesheet" href="/lab.css" />
+    <link rel="stylesheet" href="/recap.css" />
+    <link rel="stylesheet" href="/watch.css" />
+    <link rel="stylesheet" href="/theme.css" />
+    <script src="/vue.global.prod.js"></script>
+    <script src="/theme.js"></script>
+    <script src="/icons.js"></script>
+    <script src="/echarts.min.js"></script>
+  </head>
+  <body>
+    <div id="app" v-cloak @click="conceptOpen=false">
+      <header>
+        <div class="wrap bar">
+          <button class="brand" @click="go(0)"><i-c n="Radar" :s="32"></i-c>资金雷达</button>
+          <nav ref="topNav">
+            <button v-for="i in [0,4,1,2,3,5,6,7]" :key="i" :class="{active:!reading&&i===tab}" @click="i>=5?openView(['lab','funds','recap'][i-5]):go(i)">
+              <i-c :n="tabs[i][1]"></i-c>{{tabs[i][0]}}
+            </button>
+            <button :class="{active:reading}" @click="openView('outlook')"><i-c n="BookOpen"></i-c>盘前研报</button>
+          </nav>
+          <div class="tools">
+            <label class="theme-picker" :title="'颜色模式：'+modes[mode].label">
+              <i-c :n="modes[mode].icon" :s="17"></i-c>
+              <span>颜色模式</span>{{modes[mode].label}}<i-c n="ChevronDown" :s="13"></i-c>
+              <select aria-label="颜色模式" v-model="mode">
+                <option v-for="(item,id) in modes" :value="id">{{item.label}}</option>
+              </select>
+            </label>
+            <button title="提醒记录" aria-label="提醒记录" @click="panel='alerts'">
+              <i-c n="Bell" :s="19"></i-c><em v-if="alerts.length"></em></button
+            ><button class="connect" title="数据接入" @click="panel='data'"><i-c n="Database"></i-c>数据接入</button>
+          </div>
+        </div>
+      </header>
+      <market-cloud v-if="cloud&&!code" :stocks="priced" :sectors="sectors" :sector="cloudSector"
+        :stamp="data.asof" :auto="auto" :watchlist="watch" v-model:query="cloudQuery" v-model:weight="cloudWeight"
+        v-model:coloring="cloudColor"
+        v-model:favorites="cloudWatch" @sector="openCloud" @stock="detail"
+        @back="go(0)" @list="cloudList"></market-cloud>
+      <close-review v-if="tab===7&&!code&&!reading&&!cloud" :auto="auto" @stock="detail" @index="indexDetail" @view="openView"></close-review>
+      <main class="wrap" :class="{'watch-page':tab===4}" v-if="tab!==7&&!code&&!reading&&!cloud">
+        <div class="title line">
+          <button v-if="boardPage" @click="go(0)" title="返回市场总览"><i-c n="ChevronLeft"></i-c></button>
+          <h1>{{boardPage?boards[board]:tabs[tab][0]}}</h1>
+          <div class="segments market-tabs" v-if="!tab&&!boardPage">
+            <button :class="{on:!shortView}" @click="go(0)">大盘</button>
+            <button :class="{on:shortView}" @click="openView('short')">短线</button>
+          </div>
+          <span class="status" :class="{live:fresh&&!selected}"
+            ><b></b>{{selected?'历史指标':fresh?'盘中行情':data.asof?'行情快照':'暂无行情'}}</span
+          >
+          <small v-if="data.asof">{{selected||data.asof}}</small>
+          <div class="push"></div>
+          <label class="auto"><input type="checkbox" v-model="auto" /><span></span>自动刷新</label>
+          <button class="box" @click="shortView&&data.asof?loadPools(true):load(true)" :disabled="loading||poolBusy" title="刷新数据">
+            <i-c :class="{spin:loading||poolBusy}" n="RefreshCw"></i-c><span>刷新</span>
+          </button>
+        </div>
+        <div class="warning" v-if="error">{{error}}</div>
+        <funds-center v-if="tab===6" ref="funds" :stocks="priced" :auto="auto" @stock="detail" @cloud="openFundCloud"></funds-center>
+        <template v-else-if="shortView">
+          <section class="summary-strip">
+            <div class="cap line flex">
+              <h2>市场全局</h2>
+              <small>{{pools[0]?.day}} 对比 {{pools[1]?.day||'前一交易日'}}</small>
+              <label class="auto push"><input type="checkbox" v-model="excludeST"><span></span>过滤 ST</label>
+            </div>
+            <div class="pulse-grid">
+              <div v-for="(name,i) in metricNames">
+                <div>{{name}}</div>
+                <strong :class="i<5?'up':'down'">{{poolMetrics[0]?.[i]??'—'}}</strong>
+                <small>昨 {{poolMetrics[1]?.[i]??'—'}}</small>
+              </div>
+            </div>
+          </section>
+          <div class="warning" v-if="poolError">{{poolError}}</div>
+          <pulse-desk :stocks="priced" :auto="auto" :watchlist="watch" :pools="pools" @stock="detail"></pulse-desk>
+          <div class="warning" v-if="!excludeST">ST 按可用快照补充，最高板仅统计已核实板数。{{!pools[1]?.st?'上一交易日无 ST 补充快照。':''}}</div>
+          <section class="ladder">
+            <div class="cap line"><h2>涨停天梯</h2><small>{{pools[0]?.day}}</small>
+              <button class="push" @click="pickPool('ZT')">全部涨停 <i-c n="ChevronRight"></i-c></button>
+            </div>
+            <div class="rung" v-for="[level,items] in ladder" :key="level">
+              <button @click="pickPool('ZT',level)"><b>{{boardName(level)}}</b>{{items.length}} 只</button>
+              <div><button v-for="s in items" @click="detail(s.code)" :title="s.sector+' · '+clock(s.first)">{{s.name}}<small>{{clock(s.first).slice(0,5)}}</small></button></div>
+            </div>
+            <p v-if="!ladder.length">{{poolBusy?'正在读取涨停天梯':'暂无连板数据'}}</p>
+          </section>
+          <section id="pools">
+            <div class="cap line flex">
+              <h2>涨停股池</h2>
+              <div class="segments">
+                <button v-for="(label,k) in poolNames" :class="{on:k===poolType}" @click="pickPool(k)">{{label}} {{currentPools[k]?.length??'—'}}</button>
+              </div>
+              <select v-if="poolType==='ZT'" v-model="levelFilter" aria-label="连板筛选"><option :value="0">全部板数</option><option v-for="[n] in ladder" :value="n">{{boardName(n)}}</option></select>
+              <input class="push" type="search" v-model.trim="poolQuery" placeholder="名称、代码或行业">
+            </div>
+            <div class="scroll">
+              <table>
+                <thead><tr><th class="left">股票名称</th><th v-if="poolType==='ZT'" class="left">涨停原因</th><th v-for="(label,key) in poolCols">
+                  <button @click="rankPool(key)">{{label}}<i-c :n="poolSort===key?(poolDir>0?'ArrowUp':'ArrowDown'):'ArrowUpDown'" :s="14"></i-c></button>
+                </th><th>所属行业</th></tr></thead>
+                <tbody><tr v-for="s in poolRows" @click="detail(s.code)">
+                  <td class="left"><b>{{s.name}}</b><small>{{s.code}}</small></td>
+                  <td v-if="poolType==='ZT'" class="left reason-col">{{reasons[s.code]||'—'}}</td>
+                  <td v-for="(_,k) in poolCols" :class="['price','pct'].includes(k)?tone(s.pct):''">{{poolValue(s,k)}}</td>
+                  <td>{{s.sector||'—'}}</td>
+                </tr></tbody>
+              </table>
+            </div>
+            <p v-if="!poolRows.length">{{poolBusy?'正在更新':!currentPools[poolType]?'该股池暂无数据':'没有匹配的股票'}}</p>
+          </section>
+          <footer>东方财富沪深股池 · 最近获取 {{pools[0]?.at||'—'}} · 跌停打开按腾讯行情样本统计，未留存的历史字段显示为 —</footer>
+        </template>
+        <template v-else>
+        <template v-if="!tab&&!boardPage">
+          <button class="bulletin" @click="openView('outlook')"><i-c n="BookOpen"></i-c><b>盘前研报速递</b>
+            <small>{{issue.day}}</small><span>{{issueTitle||'查看盘前要闻与券商研报'}}</span><i-c class="push" n="ChevronRight"></i-c>
+          </button>
+          <div class="index-strip">
+          <div class="indices">
+            <a v-for="idx in data.indices.slice(0,4)" class="idx" :key="idx.code" :href="'#/index/'+idx.code" @click.prevent="indexDetail(idx.code)">
+              <div>
+                <div class="idxname">{{idx.name}} <small>{{idx.code.replace(/[^0-9]/g,'')}}</small></div>
+                <strong :class="tone(idx.pct)">{{num(idx.price)}}</strong>
+                <div :class="tone(idx.pct)" class="quote">
+                  <i-c :n="idx.pct>=0?'ArrowUpRight':'ArrowDownRight'" :s="16"></i-c>{{signed(idx.change)}}<b
+                    >{{pct(idx.pct)}}</b
+                  >
+                </div>
+              </div>
+              <chart
+                v-if="idx.spark?.length>1"
+                :option="spark(idx)"
+                class="spark"
+                title="近 20 个交易日走势"
+              ></chart>
+            </a>
+          </div>
+          <button class="index-toggle" :aria-expanded="indicesOpen" :title="indicesOpen?'收起指数':'展开全部指数'" @click="indicesOpen=!indicesOpen;if(indicesOpen)loadIndices()">
+            <i-c n="ChevronDown" :s="22"></i-c>
+          </button>
+          </div>
+          <section v-if="indicesOpen" class="index-directory">
+            <div class="line flex cap">
+              <h2>全部指数 <small>{{filteredIndices.length}}</small></h2>
+              <div class="segments">
+                <button v-for="(label,key) in {'':'全部',sh:'沪市',sz:'深市',bj:'北证'}" :class="{on:indexMarket===key}" @click="indexMarket=key">{{label}}</button>
+              </div>
+              <div class="push"></div>
+              <input type="search" v-model="indexQuery" placeholder="指数名称或代码" aria-label="搜索指数">
+              <button title="刷新指数" @click="loadIndices" :disabled="indexBusy"><i-c n="RefreshCw" :class="{spin:indexBusy}"></i-c></button>
+            </div>
+            <div class="index-rows" ref="indexRows">
+              <a v-for="i in filteredIndices" :key="i.code" :href="'#/index/'+i.code" @click.prevent="indexDetail(i.code)">
+                <span>{{i.name}}<small>{{i.code.toUpperCase()}}</small></span>
+                <b :class="tone(i.pct)">{{num(i.price)}}</b><b :class="tone(i.pct)">{{pct(i.pct)}}</b>
+              </a>
+            </div>
+            <p v-if="!filteredIndices.length">{{indexBusy?'正在获取指数…':indexError||'没有匹配的指数'}}</p>
+            <footer>新浪沪深指数 · 腾讯北证 50 · {{indexError|| (indexList.stale?'缓存':'最近获取')}} {{indexList.at}}</footer>
+          </section>
+          <div class="visuals" v-if="priced.length">
+            <section class="heat">
+              <div class="cap line">
+                <h2><button @click="cloudColor='pct';openCloud()" title="打开全市场云图">板块热力图</button></h2>
+                <small>{{sectorCount}} 个板块</small>
+                <div class="push"></div>
+                <div class="segments">
+                  <button v-for="m in ['涨跌幅','成交额']" :class="{on:metric===m}" @click="metric=m">{{m}}</button>
+                </div>
+              </div>
+              <chart :option="heatmap" @choose="pickSector" class="map"></chart>
+            </section>
+            <section>
+              <div class="cap line">
+                <h2>涨跌分布</h2>
+                <div class="push"></div>
+                <small>行情样本 {{priced.length}} 只</small>
+              </div>
+              <div class="breadth">
+                <b class="up">上涨 {{breadth[0]}}</b><span>平盘 {{breadth[1]}}</span
+                ><b class="down">下跌 {{breadth[2]}}</b>
+              </div>
+              <div class="track"><span v-for="n in breadth" :style="{flex:n}"></span></div>
+              <chart class="hist" :option="histogram"></chart>
+              <div class="market-flow" v-if="flow">
+                <div><span>{{flow.scope}}成交总额 · {{flow.clock}}</span><strong>{{(flow.amount/1e8).toFixed(1)}}亿元</strong></div>
+                <div><span>{{flow.scope}}成交量</span><strong>{{money(flow.volume)}}手</strong></div>
+                <div :title="flow.priorAmount?`${flow.previous} ${flow.clock} 成交额 ${money(flow.priorAmount)}元`:''">
+                  <span>较前一日同期</span><strong :class="tone(flow.diff)">{{flow.change}}</strong>
+                </div>
+              </div>
+              <div v-else class="market-flow">暂无市场成交量额数据</div>
+            </section>
+          </div>
+        </template>
+        <section class="filters" v-if="[1,2,3].includes(tab)">
+          <div class="line flex">
+            <button v-for="(filter,i) in options" :class="{chosen:filter===choice}" @click="setChoice(filter)">
+              {{filter}}
+            </button>
+            <select
+              v-if="data.dates?.length"
+              class="push"
+              aria-label="指标日期"
+              v-model="selected"
+              @change="load()"
+            >
+              <option value="">最新行情日</option>
+              <option v-for="d in data.dates">{{d}}</option>
+            </select>
+          </div>
+          <p v-if="selected">历史快照不混用最新股价。依赖涨跌幅和成交额的条件仅在当前行情日或历史回测中计算。</p>
+          <div v-if="tab===3" class="rule">
+            {{data.rules[strategy]}} <button @click="openView('signals')">信号统计 <i-c n="ChevronRight"></i-c></button>
+          </div>
+          <div class="rule" v-if="tab===2">机构活跃度参考线：生命线 1.56 · 强势线 3.00 · 大牛线 6.00</div>
+        </section>
+        <div class="line flex lab-switch" v-if="tab===5">
+          <button v-for="(title,id) in labTabs" :class="{active:labMode===id}" @click="openView(id)">{{title}}</button>
+        </div>
+        <trade-lab v-if="tab===5&&labMode!=='signals'" :mode="labMode" :strategies="data.strategies" :watchlist="watch" @switch="openView" @stock="detail"></trade-lab>
+        <section v-else-if="tab===5" class="back">
+          <h2>回测设置</h2>
+          <form class="line flex" @submit.prevent="run">
+            <label
+              >信号策略<select v-model="strategy">
+                <option v-for="(name,id) in data.strategies" :value="id">{{name}}</option>
+              </select></label
+            >
+            <label
+              >股票代码<input
+                v-model.trim="test.code"
+                pattern="[036][0-9]{5}"
+                placeholder="全部已导入股票"
+                maxlength="6"
+            /></label>
+            <label>开始日期<input required type="date" v-model="test.start" /></label
+            ><label>结束日期<input required type="date" v-model="test.end" /></label>
+            <label
+              >持有天数<select v-model="test.days">
+                <option v-for="n in [1,3,5,10,20]" :value="n">{{n}} 个交易日</option>
+              </select></label
+            >
+            <button class="primary" :disabled="running"><i-c n="Play"></i-c>{{running?'计算中':'运行回测'}}</button>
+          </form>
+          <p>
+            {{data.rules[strategy]}}。收盘确认信号，次日开盘买入，持有期末收盘卖出。仅统计独立信号，不计费用及滑点，非组合收益。
+          </p>
+          <div v-if="result" class="results">
+            <div>有效样本<strong>{{result.count}}</strong></div>
+            <div>胜率<strong>{{num(result.winRate, '%')}}</strong></div>
+            <div>平均收益<strong :class="tone(result.avgPct)">{{pct(result.avgPct)}}</strong></div>
+          </div>
+          <div class="scroll" v-if="result?.count">
+            <table>
+              <thead>
+                <tr>
+                  <th v-for="n in ['股票代码','信号日','买入日','开盘价','卖出日','收盘价','收益率']">{{n}}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in result.trades" @click="detail(r.code)">
+                  <td>{{r.code}}</td>
+                  <td>{{r.date}}</td>
+                  <td>{{r.entryDate}}</td>
+                  <td>{{num(r.entry)}}</td>
+                  <td>{{r.exitDate}}</td>
+                  <td>{{num(r.exit)}}</td>
+                  <td :class="tone(r.pct)">{{pct(r.pct)}}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <empty
+            v-else
+            :text="result?'所选区间无可验证的交易样本':data.imported?'等待运行回测':'暂无收盘指标'"
+            @data="panel='data'"
+          ></empty>
+        </section>
+        <section v-else id="list">
+          <div class="cap line flex tablebar">
+            <div v-if="tab===4" class="watch-tabs">
+              <button v-for="(label,id) in {stocks:'个股',topics:'题材'}" :aria-pressed="watchMode===id" @click="watchMode=id;q=concept='';page=1">{{label}}</button>
+            </div>
+            <h2 v-else>{{['个股行情','暗盘排行','决策信号','入选股票'][tab]}}</h2>
+            <small>{{tab===4&&watchMode==='topics'?watchTopics.length+' 个':filtered.length+' 只'}}</small>
+            <div class="push"></div>
+            <template v-if="tab!==4||watchMode==='stocks'">
+            <select v-if="!tab||tab===4" class="board-select" aria-label="交易所及上市板块" :value="board" @change="changeBoard($event.target.value)">
+              <option v-for="(label,id) in boards" :value="id">{{label}}</option>
+            </select>
+            <select v-if="!tab||tab===4" v-model="sector" aria-label="筛选板块">
+              <option value="">全部板块</option>
+              <option v-for="s in sectors">{{s}}</option>
+            </select>
+            <div class="concept-picker" v-if="!tab||tab===4" @click.stop>
+              <button class="box" :class="{picked:concept}" @click="openConcepts" :aria-expanded="conceptOpen">
+                <span>{{concept||'全部概念'}}</span><i-c n="ChevronDown" :s="14"></i-c>
+              </button>
+              <div class="concept-menu" v-if="conceptOpen">
+                <input ref="conceptInput" v-model.trim="conceptQuery" placeholder="搜索概念" aria-label="搜索概念"
+                  @keydown.enter="conceptOptions.length && chooseConcept(conceptOptions[0])"/>
+                <div class="concept-options">
+                  <button @click="chooseConcept('')">全部概念</button>
+                  <button v-for="name in conceptOptions" :key="name" :class="{picked:concept===name}" @click="chooseConcept(name)">
+                    {{name}}<small>{{conceptCounts[name]}}</small>
+                  </button>
+                  <p v-if="!conceptOptions.length">{{conceptDate?'未找到匹配概念':'概念数据暂不可用'}}</p>
+                </div>
+                <small v-if="conceptDate">东方财富 · {{conceptDate}}</small>
+              </div>
+            </div>
+            <label class="search"
+              ><i-c n="Search"></i-c
+              ><input
+                type="search"
+                v-model.trim="q"
+                @keyup.enter="openSearch"
+                :placeholder="tab===4?'搜索添加自选股':'名称 / 代码 / 拼音缩写'"
+            /></label>
+            <button class="box" title="导出当前筛选结果" @click="download" :disabled="!filtered.length||(tab===4&&watchLoading)">
+              <i-c n="Download"></i-c>导出
+            </button>
+            </template>
+          </div>
+          <template v-if="tab===4&&watchMode==='topics'">
+            <div v-if="watchTopics.length" class="scroll">
+              <table class="watch-topics">
+                <thead><tr><th class="left">题材名称</th><th>自选股数</th><th>上涨家数</th><th>平均涨幅</th><th>成交额</th><th>主力净流入</th><th>领涨个股</th></tr></thead>
+                <tbody><tr v-for="t in watchTopics" :key="t.name" @click="viewWatchTopic(t.name)">
+                  <td class="left"><button @click.stop="viewWatchTopic(t.name)">{{t.name}}</button></td>
+                  <td>{{t.count}}</td><td>{{t.up}}</td><td :class="tone(t.pct)">{{pct(t.pct)}}</td>
+                  <td>{{money(t.amount)}}</td><td :class="tone(t.main)">{{format(t,'main')}}</td>
+                  <td><button @click.stop="detail(t.leader.code)">{{t.leader.name}} <b :class="tone(t.leader.pct)">{{pct(t.leader.pct)}}</b></button></td>
+                </tr></tbody>
+              </table>
+            </div>
+            <empty v-else text="暂无匹配的自选题材" action="查看个股" @data="watchMode='stocks'"></empty>
+          </template>
+          <div class="scroll" v-else-if="filtered.length">
+            <table>
+              <thead>
+                <tr>
+                  <th v-if="tab!==4" class="fav"></th>
+                  <th v-for="col in columns" @click="sortBy(col[0])" :class="{left:col[0]==='name'}">
+                    <button>
+                      {{tab===4&&col[0]==='name'?'名称/代码':col[1]}}<i-c
+                        :s="13"
+                        :n="sort===col[0]?dir===1?'ArrowUp':'ArrowDown':'ArrowUpDown'"
+                        :class="{selected:sort===col[0]}"
+                      ></i-c>
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in pageRows" :key="r.code" @click="detail(r.code)">
+                  <td v-if="tab!==4" class="fav">
+                    <button v-if="!r.code.startsWith('920')" @click.stop="toggle(r.code)" :title="watch.includes(r.code)?'移出自选':'加入自选'">
+                      <i-c n="Star" :class="{gold:watch.includes(r.code)}"></i-c>
+                    </button>
+                  </td>
+                  <td v-for="[key] in columns" :class="[color(r,key),{left:key==='name'}]">
+                    <template v-if="key==='name'"><a :href="'#/stock/'+r.code" @click.prevent.stop="detail(r.code)"><b>{{r.name||r.code}}</b></a><small>{{r.code}}</small>
+                      <button v-if="tab===4&&!r.code.startsWith('920')" class="watch-star" @click.stop="toggle(r.code)" :title="watch.includes(r.code)?'移出自选':'加入自选'">
+                        <i-c n="Star" :s="14" :class="{gold:watch.includes(r.code)}"></i-c>
+                      </button></template
+                    ><template v-else>{{format(r,key)}}</template>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <empty
+            v-else
+            :text="emptyText"
+            :action="q||sector||concept?'清除筛选':tab===4?'浏览行情':!tab?'刷新行情':'数据接入'"
+            @data="resetEmpty"
+          ></empty>
+          <div v-if="filtered.length&&(tab!==4||(watchMode==='stocks'&&pages>1))" class="pager line">
+            <small
+              >{{pageCaption}}</small
+            >
+            <div class="push"></div>
+            <button title="上一页" :disabled="page===1" @click="page--"><i-c n="ChevronLeft"></i-c></button>
+            {{page}} / {{pages}}
+            <button title="下一页" :disabled="page>=pages" @click="page++"><i-c n="ChevronRight"></i-c></button>
+          </div>
+        </section>
+        <footer v-if="tab===4">腾讯行情 · 5日和10日涨幅按前复权计算 · {{watchLoading?'资金及涨幅更新中…':watchSources?'主力净流入：'+watchSources:'暂无同日主力资金数据'}}</footer>
+        <footer v-else>
+          行情来源：{{data.provider||'公开行情'}} · {{!tab?'个股列表按当日可用报价统计':data.scope||'沪深 A 股样本'}} · 本地研究使用，不构成投资建议
+        </footer>
+        </template>
+      </main>
+      <main v-if="reading&&!code" class="wrap reader">
+        <div class="line stock-nav">
+          <button @click="go(0)"><i-c n="ChevronLeft"></i-c>市场总览</button> / 盘前研报速递
+          <button class="push" @click="refreshIssue" :disabled="issueBusy" title="刷新晨报"><i-c :class="{spin:issueBusy}" n="RefreshCw"></i-c></button>
+          <div class="calendar">
+            <button class="box" @click="calendar=!calendar" aria-label="选择日期">{{issue.day||'选择日期'}}<i-c n="ChevronDown"></i-c></button>
+            <div v-if="calendar">
+              <div class="line"><button @click="monthIndex++" :disabled="monthIndex+1>=months.length" aria-label="上个月"><i-c n="ChevronLeft"></i-c></button><b>{{months[monthIndex]}}</b><button @click="monthIndex--" :disabled="!monthIndex" aria-label="下个月"><i-c n="ChevronRight"></i-c></button></div>
+              <div class="month"><small v-for="d in '一二三四五六日'">{{d}}</small><button v-for="d in monthDays" :disabled="!issue.dates.includes(d)" :class="{chosen:d===issue.day}" @click="changeIssue(d)">{{d?Number(d.slice(-2)):''}}</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="warning" v-if="issueError">{{issueError}}</div>
+        <section class="edition" v-if="issue.day">
+          <h1>{{issueTitle||issue.title}}</h1>
+          <div class="line flex byline">{{issue.time}} · {{issue.source}} <a :href="issue.url" target="_blank" rel="noopener">晨报原文 <i-c n="ArrowUpRight"></i-c></a></div>
+          <div class="digest" v-if="highlights.length">
+            <h2>今日速览</h2>
+            <button v-for="item in highlights" @click="jumpStory(item)">{{item.title}}：{{item.text}}</button>
+          </div>
+          <div class="line flex story-search">
+            <label class="search"><i-c n="Search"></i-c><input type="search" v-model.trim="storyQuery" placeholder="搜索要闻、股票或机构"></label>
+            <label class="auto"><input type="checkbox" v-model="watchOnly"><span></span>仅自选</label>
+          </div>
+          <div class="story-tabs"><button v-for="name in sections" :class="{chosen:name===category}" @click="category=name">{{name}}</button></div>
+          <article v-for="item in stories" :id="'story-'+item.id" :key="item.id">
+            <div class="line flex">
+              <small>{{item.section}}</small>
+              <button v-if="item.code" @click="detail(item.code)">{{item.title}} {{item.code}}<i-c n="ChevronRight" :s="14"></i-c></button>
+              <b v-else>{{item.title}}</b>
+              <button v-if="item.code" @click="toggle(item.code)" :class="{gold:watch.includes(item.code)}" title="切换自选"><i-c n="Star"></i-c></button>
+              <button v-for="tag in item.tags" class="tag-link" @click="openTopic(tag)">{{tag}}</button>
+            </div>
+            <p>{{item.text}}</p>
+            <div v-if="item.url" class="line flex byline">{{item.date}} · {{item.source}} {{item.rating}}<a :href="item.url" target="_blank" rel="noopener">研报原文 <i-c n="ArrowUpRight"></i-c></a></div>
+          </article>
+          <p v-if="!stories.length">暂无匹配内容</p>
+        </section>
+        <button v-if="showTop" class="box to-top" title="回到顶部" @click="toTop"><i-c n="ArrowUp"></i-c></button>
+        <footer>{{issueBusy?'正在获取晨报…':'东方财富公开要闻节选 · 券商研报按本期前 7 个自然日的报告日期收录，非投资建议'}}</footer>
+      </main>
+      <template v-if="panel">
+        <div class="veil" @click.self="close">
+          <aside role="dialog" aria-modal="true">
+            <div class="line cap">
+              <h2>{{panel==='data'?'数据接入':panel==='alerts'?'自选提醒':'个股分析'}} <small v-if="panel==='data'&&data.version">v{{data.version}}</small></h2>
+              <div class="push"></div>
+              <button title="关闭" @click="close"><i-c n="X" :s="22"></i-c></button>
+            </div>
+            <div class="inner" v-if="panel==='data'">
+              <h3>数据源状态</h3>
+              <div class="feed" v-for="(label,key) in {quotes:'普通行情',dark:'暗盘资金',gs:'决策先锋'}">
+                <div class="line">
+                  <b>{{label}}</b>
+                  <div class="push"></div>
+                  {{data.feeds[key]?.status}}
+                </div>
+                <p>
+                  {{key==='quotes'?data.asof||'暂无快照':data.last[key==='gs'?'gs':'dark']||
+                  (key==='gs'&&data.last.activity)||'暂无指标记录'}} {{data.feeds[key]?.error}}
+                </p>
+              </div>
+              <p>
+                已存 {{data.imported}} 条股票日记录。交易时段每 90
+                秒同步已配置的来源。未接入的专有指标保持空缺，不从普通行情推算。
+              </p>
+              <h3>手动接入</h3>
+              <p>导入已授权的 JSON 指标文件。同一股票同日按来源组保留最新快照。</p>
+              <div class="line">
+                <button class="primary" @click="$refs.file.click()"><i-c n="Upload"></i-c>导入 JSON</button
+                ><input ref="file" type="file" accept=".json" hidden @change="upload" /><a
+                  class="box"
+                  href="/guide"
+                  target="_blank"
+                  ><i-c n="BookOpen"></i-c>接口文档</a
+                >
+              </div>
+              <h3>自动同步</h3>
+              <p>本地服务启动时读取以下环境变量，接口需返回约定的 JSON。未配置时不请求专有数据。</p>
+              <code>RADAR_DARK_URL<br />RADAR_GS_URL</code>
+            </div>
+            <div class="inner" v-if="panel==='alerts'">
+              <div class="line">
+                <h3>自选股信号变化</h3>
+                <div class="push"></div>
+                <button v-if="alerts.length" @click="alerts=[]">清空记录</button>
+              </div>
+              <p>页面打开且同步更新时，记录自选股新出现的 G / S 信号、暗盘由负转正和活跃度上穿 6。</p>
+              <div class="feed" v-for="a in alerts">{{a}}</div>
+              <empty v-if="!alerts.length" text="暂无新提醒" action="查看自选" @data="go(4)"></empty>
+            </div>
+          </aside>
+        </div>
+      </template>
+      <stock-f10 v-if="code&&f10Open" :key="code" :code="code" :stock="stock" :concepts="stockConcepts"
+        @back="backToList" @concept="related"></stock-f10>
+      <main v-else-if="code" class="wrap stock-page">
+        <div class="line stock-nav">
+          <button @click="backToList"><i-c n="ChevronLeft"></i-c>返回{{boardPage?boards[board]:cloud?'板块云图':reading?'盘前研报':shortView?'短线':tabs[tab][0]}}</button>
+          <span>/</span>{{isIndex?'指数详情':'个股详情'}}
+        </div>
+        <section class="profile">
+              <div class="line flex">
+                <h1 v-if="isIndex">{{stock.name||'指数行情'}}</h1>
+                <div v-if="isIndex" class="listing-meta"><small>{{code.toUpperCase()}}</small><span>指数</span></div>
+                <h1 v-if="!isIndex"><button class="stock-name" @click="openF10" title="查看公司 F10 资料">{{stock.name||code}}<span>F10</span></button></h1>
+                <div v-if="!isIndex" class="listing-meta">
+                  <small>{{code}}{{stock.sector&&stock.sector!=='未分类'?' · '+stock.sector:''}}</small>
+                  <a :href="'#/board/'+listing.market" @click.prevent="openBoard(listing.market)" :title="'查看'+listing.exchange+'全部股票'">{{listing.badge}}</a>
+                  <a v-if="listing.board" :href="'#/board/'+listing.board" @click.prevent="openBoard(listing.board)" :title="'查看'+boards[listing.board]+'全部股票'">{{listing.label}}</a>
+                </div>
+                <div class="push"></div>
+                <button v-if="!isIndex&&!code.startsWith('920')" class="box" @click="toggle(code)">
+                  <i-c n="Star" :class="{gold:watch.includes(code)}"></i-c
+                  >{{watch.includes(code)?'已自选':'加自选'}}
+                </button>
+              </div>
+              <div class="overview-line">
+                <div class="line flex" :class="tone(headline.pct)">
+                  <strong>{{num(headline.price)}}</strong>{{pct(headline.pct)}}<small>{{headline.stamp}}</small>
+                </div>
+                <div class="quote-fields">
+                  <span v-for="[label,val] in priceFacts">{{label}}<b>{{val}}</b></span>
+                </div>
+              </div>
+              <div class="tags" v-if="stockConcepts.length">
+                <small>相关概念</small>
+                <button v-for="name in stockConcepts.slice(0,moreTags?undefined:6)" @click="related(name)">{{name}}</button>
+                <button v-if="stockConcepts.length>6" class="more-tags" @click="moreTags=!moreTags">{{moreTags?'收起':'+'+(stockConcepts.length-6)}}</button>
+              </div>
+        </section>
+        <div class="charts-row single">
+          <section class="price-chart">
+            <div class="chart-tabs">
+              <button v-for="(label,mode) in chartModes" v-show="!selected||mode==='day'" @click="switchChart(mode)" :aria-pressed="chartMode===mode">{{label}}</button>
+              <select v-if="!isIndex&&!['minute','five'].includes(chartMode)" aria-label="复权方式" v-model="adjust" @change="switchChart(chartMode)">
+                <option value="qfq">前复权</option><option value="raw">不复权</option><option value="hfq">后复权</option>
+              </select>
+              <div v-if="chartMode==='day'" class="segments k-periods">
+                <button v-for="n in [5,10,15,30,60,120,250]" :class="{on:period===n}" :aria-pressed="period===n" @click="period=n">{{n}}日</button>
+              </div>
+                <button v-if="chartMode==='minute'" title="刷新分时" :disabled="minuteBusy" @click="loadMinutes()">
+                  <i-c n="RefreshCw" :class="{spin:minuteBusy}" :s="15"></i-c>刷新分时
+                </button>
+            </div>
+              <div class="plot" v-if="chartMode==='minute'">
+                <p class="warning" v-if="minuteError">{{minuteError}}</p>
+                <template v-if="lastPoint">
+                  <div class="minute-key">
+                    <span>分时价 {{num(lastPoint.price)}}</span>
+                    <span v-if="!isIndex">均价 {{num(lastPoint.avg)}}</span>
+                    <span>昨收 {{num(minutes.previous)}}</span>
+                  </div>
+                  <chart class="minutes" :option="minuteChart"></chart>
+                </template>
+                <p v-else-if="!minuteError">{{minuteBusy?'正在获取分时行情…':'今日暂无分时成交'}}</p>
+              </div>
+              <div class="plot" v-else-if="chartMode==='five'">
+                <chart v-if="seriesBars.length" class="five-chart" :option="fiveChart"></chart>
+                <p v-else>{{seriesBusy?'正在获取五日分时…':seriesError||'暂无五日分时'}}</p>
+              </div>
+              <div class="plot" v-else>
+              <div v-if="chartBars.length" class="ma-key">MA
+                <span v-for="(color,n) in maColors" :style="{color}">MA{{n}}:{{num(averages[n].at(-1))}}</span>
+              </div>
+              <chart
+                class="candles"
+                :style="{height:showSignals?'658px':'450px'}"
+                v-if="chartBars.length"
+                :option="candle"
+              ></chart>
+              <p v-else-if="busy||seriesBusy">正在获取历史行情…</p>
+              <p v-else>{{seriesError||'暂未获取到该周期行情'}}
+                <button class="box" @click="retryChart"><i-c n="RefreshCw" :s="14"></i-c>重试</button>
+              </p>
+              </div>
+          </section>
+        </div>
+        <stock-funds v-if="!isIndex&&!selected&&!code.startsWith('920')" :key="code" :code="code" :auto="auto"></stock-funds>
+        <chip-panel v-if="!isIndex&&bars.length" :bars="bars" :code="code"></chip-panel>
+        <div class="research-row">
+          <section>
+            <div class="line cap"><h2>相关新闻</h2><div class="push"></div><small>{{news.stale?'缓存 · ':''}}{{news.at||''}}</small>
+              <button title="更新新闻" @click="loadNews" :disabled="newsBusy"><i-c n="RefreshCw" :class="{spin:newsBusy}"></i-c></button></div>
+            <div class="news">
+              <a v-for="item in news.items" :key="item.url" :href="item.url" target="_blank" rel="noopener noreferrer">
+                <div>{{item.title}}<small>{{item.source}} · {{item.time}}</small></div><i-c n="ArrowUpRight"></i-c>
+              </a>
+              <p v-if="!news.items.length">{{newsBusy?'正在获取新闻…':newsError||'暂无相关报道'}}</p>
+            </div>
+          </section>
+          <section v-if="isIndex">
+            <div class="cap line"><h2>阶段涨跌幅</h2></div>
+            <div class="index-returns"><div v-for="[n,value] in indexReturns">近 {{n}} 日<b :class="tone(value)">{{pct(value)}}</b></div></div>
+          </section>
+          <section v-else class="stock-indicators">
+              <div class="cap line"><h2>暗盘与决策先锋</h2><div class="push"></div><small>{{selected||data.day}}</small></div>
+              <div class="stats" v-if="records.length">
+                <div v-for="[key,title] in details">
+                  <small>{{title}}</small><b :class="color(stock,key)">{{format(stock,key)}}</b>
+                </div>
+              </div>
+              <p v-if="records.length">
+                资金：{{stock.dark_source||'未接入'}} {{stock.dark_time}} · 信号：{{stock.gs_source||'未接入'}}
+                {{stock.gs_time}}
+              </p>
+              <h3 v-if="records.length">历史指标</h3>
+              <div class="scroll" v-if="records.length">
+                <table>
+                  <thead>
+                    <tr>
+                      <th v-for="n in ['日期','暗盘','明盘','GS','活跃度','来源']">{{n}}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="r in records.slice().reverse()">
+                      <td>{{r.date}}</td>
+                      <td :class="tone(r.dark)">{{money(r.dark)}}</td>
+                      <td>{{money(r.light)}}</td>
+                      <td>{{r.gs??'—'}}</td>
+                      <td>{{num(r.activity)}}</td>
+                      <td>{{r.source}}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <empty v-else text="暂无专有指标" @data="panel='data'"></empty>
+          </section>
+        </div>
+        <footer>腾讯行情 · 东方财富概念及资讯 · 仅供本地研究</footer>
+      </main>
+      <div class="toast" v-if="message" role="status">{{message}}</div>
+    </div>
+    <script src="/cloud-deps.js"></script>
+    <script src="/cloud.js"></script>
+    <script src="/market.js"></script>
+    <script src="/f10.js"></script>
+    <script src="/funds.js"></script>
+    <script src="/pulse.js"></script>
+    <script src="/lab.js"></script>
+    <script src="/recap.js"></script>
+    <script src="/watch.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>

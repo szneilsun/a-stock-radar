@@ -1,0 +1,61 @@
+.f10 .f10-tabs {
+  flex-wrap: wrap;
+  gap: 0 20px;
+  padding-block: 5px;
+}
+.f10 .f10-tabs button {
+  height: 42px;
+  white-space: nowrap;
+}
+.f10 .f10-events td.left {
+  min-width: 150px;
+  max-width: 420px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 10px;
+}
+.f10-events a {
+  color: var(--accent);
+}
+.f10-events a:hover {
+  text-decoration: underline;
+}
+.chip-panel {
+  min-width: 0;
+  padding: 18px 22px;
+  margin-top: 16px;
+}
+.chip-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.chip-stats b {
+  display: block;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.chip-plot {
+  height: 300px;
+  width: 100%;
+}
+.chip-panel > small {
+  display: block;
+  line-height: 1.8;
+  margin-top: 10px;
+}
+@media (max-width: 640px) {
+  .f10 .f10-tabs {
+    column-gap: 14px;
+  }
+  .chip-panel {
+    padding: 14px;
+  }
+  .chip-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .chip-stats b {
+    font-size: 14px;
+  }
+}

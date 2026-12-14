@@ -1,0 +1,98 @@
+.fund-center,
+.fund-detail {
+  margin: 16px 0;
+  min-width: 0;
+}
+.fund-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+}
+.fund-center input {
+  width: 170px;
+  max-width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  margin-left: auto;
+}
+.fund-note,
+.fund-heading {
+  padding: 0 18px 14px;
+  color: var(--mute);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.fund-heading {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  padding-bottom: 0;
+}
+.fund-plot {
+  height: 290px;
+  width: 100%;
+  min-width: 0;
+}
+.fund-center .fund-plot {
+  height: 228px;
+}
+.fund-center :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--edge);
+}
+.fund-center td button {
+  color: var(--accent);
+}
+.fund-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  padding: 6px 15px 14px;
+  gap: 8px;
+  color: var(--mute);
+  font-size: 12px;
+}
+.fund-totals b {
+  display: block;
+  font-size: 14px;
+}
+.fund-book {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 1.5fr;
+  text-align: right;
+  padding: 7px 18px;
+  font-size: 13px;
+}
+.fund-book span:first-child {
+  text-align: left;
+  color: var(--mute);
+}
+.fund-book.bid {
+  border-top: 1px solid var(--edge);
+}
+.fund-book:last-child {
+  margin-bottom: 12px;
+}
+@media (max-width: 900px) {
+  .fund-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fund-center input {
+    margin-left: 0;
+  }
+  .fund-center .cap,
+  .fund-detail .cap {
+    gap: 7px;
+    padding: 12px;
+  }
+  .fund-center td,
+  .fund-center th {
+    padding-inline: 9px;
+  }
+  .fund-center .segments button,
+  .fund-detail .segments button {
+    padding-inline: 7px;
+  }
+}

@@ -1,0 +1,74 @@
+.pulse-desk {
+  margin-bottom: 16px;
+  min-width: 0;
+}
+.pulse-desk .cap,
+.pulse-desk .pulse-meta {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pulse-desk input[type='search'] {
+  width: 170px;
+  max-width: 100%;
+  min-width: 0;
+}
+.pulse-desk .pulse-meta,
+.pulse-desk p {
+  padding: 0 20px 12px;
+  font-size: 12px;
+  color: var(--mute);
+}
+.pulse-desk .pulse-scroll {
+  max-height: 330px;
+  overflow: auto;
+}
+.pulse-desk th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.pulse-desk td {
+  height: 42px;
+  padding-block: 8px;
+}
+.pulse-desk .pulse-wrap {
+  min-width: 250px;
+  white-space: normal;
+  line-height: 1.5;
+}
+.pulse-desk tbody tr:hover {
+  background: var(--soft);
+}
+.pulse-desk td button,
+.pulse-desk .pulse-meta button {
+  color: var(--accent);
+}
+@media (max-width: 660px) {
+  .pulse-desk .segments {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+  .pulse-desk .segments button {
+    padding: 6px 2px;
+  }
+  .pulse-desk input[type='search'] {
+    flex: 1 1 125px;
+  }
+  .pulse-desk .pulse-meta {
+    padding-inline: 12px;
+  }
+  .pulse-desk td,
+  .pulse-desk th {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  .pulse-desk td small {
+    display: block;
+    margin: 0;
+  }
+  .pulse-desk td button:has(small) {
+    flex-direction: column;
+    align-items: start;
+  }
+}

@@ -1,0 +1,102 @@
+.lab-switch {
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--edge);
+  gap: 24px;
+}
+.lab-switch button {
+  padding: 6px 0 12px;
+  border-bottom: 3px solid transparent;
+}
+.lab-switch .active {
+  border-color: var(--accent);
+  font-weight: 600;
+  color: var(--accent);
+}
+.lab .back form > .line {
+  margin-bottom: 12px;
+  align-items: flex-end;
+}
+.lab .back form input[type='number'] {
+  width: 120px;
+}
+.lab .scroll {
+  max-height: 440px;
+}
+.lab .scroll th {
+  position: sticky;
+  top: 0;
+}
+.lab-results {
+  margin-top: 16px;
+}
+.lab-results .pulse-grid {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+.lab-results .pulse-grid > div {
+  padding: 12px;
+}
+.lab-results .pulse-grid strong {
+  color: var(--ink);
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.lab-chart {
+  height: 275px;
+  margin: 12px;
+}
+#pools .reason-col {
+  white-space: normal;
+  min-width: 190px;
+  max-width: 320px;
+  font-size: 13px;
+}
+@media (min-width: 851px) {
+  .bar {
+    gap: 2%;
+  }
+  .bar nav {
+    gap: clamp(12px, 1.55vw, 32px);
+    overflow: auto;
+    scrollbar-width: none;
+  }
+}
+@media (max-width: 1260px) {
+  .bar nav button svg {
+    display: none;
+  }
+  .lab-results .pulse-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 650px) {
+  .lab-switch {
+    gap: 13px;
+    font-size: 13px;
+  }
+  .lab-results .pulse-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lab .back form label {
+    min-width: 116px;
+    flex: 1;
+  }
+  .lab .back form input,
+  .lab .back form select,
+  .lab .back form input[type='number'] {
+    width: 100%;
+    min-width: 0;
+  }
+  .lab-chart {
+    margin: 4px;
+    height: 215px;
+  }
+}
+.cloud-empty button {
+  display: block;
+  pointer-events: auto;
+  margin: 12px auto;
+  color: var(--accent);
+}
+.cloud-info .cloud-legend {
+  white-space: nowrap;
+}

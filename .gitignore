@@ -1,0 +1,12 @@
+.local/
+.env
+.env.*
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+*.sqlite*
+*.db
+*.log
+/initial.json
+/concepts.json
