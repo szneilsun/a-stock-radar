@@ -732,7 +732,7 @@ strong {
 }
 .map {
   margin: 0 18px 17px;
-  height: 236px;
+  height: 440px;
 }
 .breadth {
   justify-content: space-between;
@@ -762,7 +762,7 @@ strong {
   background: #079b79;
 }
 .hist {
-  height: 112px;
+  height: 316px;
   margin: 8px 12px 5px;
 }
 .market-flow {
@@ -1701,7 +1701,7 @@ code {
     gap: 6px;
   }
   .map {
-    height: 310px;
+    height: 420px;
     margin: 0 10px 10px;
   }
   .breadth,
@@ -2028,4 +2028,73 @@ code {
     flex-basis: 100%;
     text-align: right;
   }
+}
+
+.sample-scope {
+  margin: 0 21px 12px;
+  color: var(--mute);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.market-sample-count { white-space: nowrap; }
+.list-scope { color: var(--mute); }
+@media (max-width: 600px) {
+  .sample-scope { margin-inline: 14px; }
+}
+
+.heatmap-entry { gap: 10px; }
+.heatmap-entry-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: var(--soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+}
+.heatmap-entry:hover .heatmap-entry-hint { background: var(--hover); }
+@media (max-width: 480px) {
+  .heatmap-entry { gap: 5px; }
+  .heatmap-entry-hint { padding: 3px 4px; font-size: 10px; }
+}
+
+/* Fixed heatmap intensity key, independent of the selected value label. */
+.heat-color-guide { display: flex; align-items: flex-start; gap: 10px; margin: -4px 18px 16px; color: var(--mute); font-size: 11px; }
+.heat-color-guide > span { white-space: nowrap; }
+.heat-color-scale { flex: 1; min-width: 0; max-width: 360px; }
+.heat-color-swatches { display: flex; height: 9px; gap: 2px; border-radius: 3px; overflow: hidden; }
+.heat-color-swatches i { flex: 1; }
+.heat-color-ticks { display: flex; justify-content: space-between; margin-top: 4px; font-size: 10px; }
+
+/* Give market / sector / concept filters room for longer selected labels. */
+@media (min-width: 601px) {
+  .tablebar .board-select { width: 136px; min-width: 136px; flex-shrink: 0; }
+  .tablebar .sector-select { width: 180px; min-width: 180px; flex-shrink: 0; }
+  .tablebar .concept-picker { flex-shrink: 0; }
+  .tablebar .concept-picker .box { width: 210px; gap: 12px; }
+  .tablebar .concept-picker .box span { min-width: 0; white-space: nowrap; }
+  .tablebar .concept-picker .box svg { flex-shrink: 0; }
+}
+
+/* Inset dropdown chevrons rather than using the edge-hugging native arrow. */
+.tablebar .board-select,
+.tablebar .sector-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 40px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23384c62' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 16px center;
+  background-size: 14px;
+}
+:root[data-theme='dark'] .tablebar .board-select,
+:root[data-theme='dark'] .tablebar .sector-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23c4cedc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+.tablebar .concept-picker .box { padding-right: 16px; }
+@media (forced-colors: active) {
+  .tablebar .board-select,
+  .tablebar .sector-select { appearance: auto; background-image: none; }
 }

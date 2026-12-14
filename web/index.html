@@ -174,7 +174,7 @@
           <div class="visuals" v-if="priced.length">
             <section class="heat">
               <div class="cap line">
-                <h2><button @click="cloudColor='pct';openCloud()" title="打开全市场云图">板块热力图</button></h2>
+                <h2><button class="heatmap-entry" @click="cloudColor='pct';openCloud()" title="点击查看完整板块云图" aria-label="板块热力图，查看完整板块云图">板块热力图<span class="heatmap-entry-hint">查看全部<i-c n="ChevronRight" :s="14"></i-c></span></button></h2>
                 <small>{{sectorCount}} 个板块</small>
                 <div class="push"></div>
                 <div class="segments">
@@ -182,6 +182,14 @@
                 </div>
               </div>
               <chart :option="heatmap" @choose="pickSector" class="map"></chart>
+              <div class="heat-color-guide" title="颜色按板块等权涨跌幅固定分档：0、0.5%、1%、2%、3%、5%；颜色越深，涨跌幅绝对值越大。方块面积仍按成交额决定。">
+                <span>等权涨跌</span>
+                <div class="heat-color-scale">
+                  <div class="heat-color-swatches"><i v-for="step in heatLegend" :key="step.value" :style="{background:step.color}" :title="pct(step.value)"></i></div>
+                  <div class="heat-color-ticks"><span>≤−5%</span><span>−2%</span><span>0</span><span>+2%</span><span>≥+5%</span></div>
+                </div>
+                <span>深色更强</span>
+              </div>
             </section>
             <section>
               <div class="cap line">
@@ -189,8 +197,9 @@
                   <span class="median-change" :class="tone(medianChange)" title="当前行情样本的有效涨跌幅排序后取中间值；样本数为偶数时取中间两项的平均值">（涨跌中位数：{{pct(medianChange)}}）</span>
                 </h2>
                 <div class="push"></div>
-                <small>行情样本 {{priced.length}} 只</small>
+                <small class="market-sample-count" title="与个股列表使用同一沪深北股票范围；涨跌分布和中位数仅计算有成交且报价有效的股票">沪深北 A 股 {{marketSample.length}} 只</small>
               </div>
+              <div class="sample-scope">参与统计 {{priced.length}} 只<span v-if="unpricedCount"> · 无成交 / 报价不可用 {{unpricedCount}} 只（不计涨跌）</span></div>
               <div class="breadth">
                 <b class="up">上涨 {{breadth[0]}}</b><span>平盘 {{breadth[1]}}</span
                 ><b class="down">下跌 {{breadth[2]}}</b>
@@ -298,13 +307,14 @@
               <button v-for="(label,id) in {stocks:'个股',topics:'题材'}" :aria-pressed="watchMode===id" @click="watchMode=id;q=concept='';page=1">{{label}}</button>
             </div>
             <h2 v-else>{{['个股行情','暗盘排行','决策信号','入选股票'][tab]}}</h2>
-            <small>{{tab===4&&watchMode==='topics'?watchTopics.length+' 个':filtered.length+' 只'}}</small>
+            <small :title="!tab?'沪深北 A 股，含无成交股票；数量随列表筛选变化':''">{{tab===4&&watchMode==='topics'?watchTopics.length+' 个':filtered.length+' 只'}}</small>
+            <small v-if="!tab" class="list-scope">{{boards[board]}} · 含无成交股票</small>
             <div class="push"></div>
             <template v-if="tab!==4||watchMode==='stocks'">
             <select v-if="!tab||tab===4" class="board-select" aria-label="交易所及上市板块" :value="board" @change="changeBoard($event.target.value)">
               <option v-for="(label,id) in boards" :value="id">{{label}}</option>
             </select>
-            <select v-if="!tab||tab===4" v-model="sector" aria-label="筛选板块">
+            <select v-if="!tab||tab===4" class="sector-select" v-model="sector" aria-label="筛选板块">
               <option value="">全部板块</option>
               <option v-for="s in sectors">{{s}}</option>
             </select>
@@ -404,7 +414,7 @@
         </section>
         <footer v-if="tab===4">腾讯行情 · 5日和10日涨幅按前复权计算 · {{watchLoading?'资金及涨幅更新中…':watchSources?'主力净流入：'+watchSources:'暂无同日主力资金数据'}}</footer>
         <footer v-else>
-          行情来源：{{data.provider||'公开行情'}} · {{!tab?'个股列表按当日可用报价统计':data.scope||'沪深 A 股样本'}} · 本地研究使用，不构成投资建议
+          行情来源：{{data.provider||'公开行情'}} · {{!tab?'沪深北 A 股统一范围；无成交或报价不可用股票保留在列表，不计入涨跌分布与中位数':data.scope||'沪深 A 股样本'}} · 本地研究使用，不构成投资建议
         </footer>
         </template>
       </main>
@@ -470,7 +480,7 @@
                 </p>
               </div>
               <p>
-                已存 {{data.imported}} 条股票日记录。交易时段每 90
+                已存 {{data.imported}} 条股票日记录。交易时段每 15
                 秒同步已配置的来源。未接入的专有指标保持空缺，不从普通行情推算。
               </p>
               <h3>手动接入</h3>

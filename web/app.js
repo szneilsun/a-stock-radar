@@ -18,6 +18,23 @@ const signed = (x) => (x > 0 ? '+' : '') + num(x);
 const pct = (x) => (x == null ? '—' : signed(x) + '%');
 const money = (x) =>
   x == null ? '—' : Math.abs(x) >= 1e8 ? num(x / 1e8, '亿') : Math.abs(x) >= 1e4 ? num(x / 1e4, '万') : num(x);
+// Fixed percentage-point bands: comparable across days, not normalized to today's extremes.
+function sectorHeatStyle(change) {
+  if (!Number.isFinite(change) || change === 0) return { color: '#e5e7eb', text: '#263244' };
+  const magnitude = Math.abs(change);
+  const level = [0.5, 1, 2, 3, 5].filter((edge) => magnitude >= edge).length;
+  const palette = change < 0
+    ? ['#ecfdf5', '#a7f3d0', '#6ee7b7', '#059669', '#047857', '#064e3b']
+    : ['#fff1f2', '#fecdd3', '#fda4af', '#e11d48', '#be123c', '#881337'];
+  const color = palette[level];
+  // Choose the higher contrast text color, including for pale small-move blocks.
+  const rgb = color.slice(1).match(/../g).map((hex) => {
+    const c = parseInt(hex, 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+  return { color, text: luminance > 0.179 ? '#111111' : '#ffffff' };
+}
 const fields = {
   name: '股票名称',
   sector: '所属板块',
@@ -485,7 +502,7 @@ const app = createApp({
       return {
         animation: false,
         axisPointer: { link: [{ xAxisIndex: 'all' }] },
-        tooltip: { ...tooltip, trigger: 'axis' },
+        tooltip: { ...tooltip, trigger: 'axis', axisPointer: crossTooltip() },
         grid: [
           { top: 12, height: 280, left: 58, right: 12 },
           { top: 315, height: 105, left: 58, right: 12 },
@@ -505,6 +522,7 @@ const app = createApp({
           scale: !i,
           gridIndex: i,
           splitNumber: i ? 2 : 4,
+          axisPointer: priceCrosshair(i ? money : num),
           axisLabel: { ...axis.axisLabel, formatter: (v) => (i ? money(v) : num(v)) },
         })),
         series: [
@@ -538,14 +556,20 @@ const app = createApp({
     },
     pageCaption() {
       if (this.tab === 4 && this.q) return '搜索全部行情，点星标添加自选';
-      return this.tab === 0 ? '按当前行情样本统计' : '指标日期 ' + this.data.day;
+      return this.tab === 0 ? '沪深北 A 股 · 按当前筛选显示' : '指标日期 ' + this.data.day;
     },
     fresh() {
       const t = Date.parse(this.data.asof?.replace(' ', 'T') + '+08:00');
       return this.data.trading && Math.abs(Date.now() - t) < 180000;
     },
+    marketSample() {
+      return this.listedStocks;
+    },
     priced() {
-      return this.data.stocks.filter((s) => s.pct != null && s.price > 0);
+      return this.marketSample.filter((s) => Number.isFinite(s.pct) && s.price > 0 && s.amount > 0);
+    },
+    unpricedCount() {
+      return this.marketSample.length - this.priced.length;
     },
     groups() {
       const map = new Map();
@@ -565,7 +589,12 @@ const app = createApp({
       );
     },
     sectorCount() {
-      return Math.min(innerWidth < 600 ? 12 : 18, this.groups.length);
+      return Math.min(innerWidth < 600 ? 24 : 48, this.groups.length);
+    },
+    heatLegend() {
+      return [-5, -3, -2, -1, -0.5, -0.1, 0, 0.1, 0.5, 1, 2, 3, 5].map((value) => ({
+        value, color: sectorHeatStyle(value).color,
+      }));
     },
     heatmap() {
       const list = this.groups.slice(0, this.sectorCount),
@@ -604,12 +633,12 @@ const app = createApp({
             data: list.map((g) => ({
               ...g,
               value: 0.17 + Math.pow(g.amount / max, 0.76),
+              label: {
+                color: sectorHeatStyle(g.pct).text,
+                rich: { name: { color: sectorHeatStyle(g.pct).text } },
+              },
               itemStyle: {
-                color: (g.pct < 0
-                  ? ['#37786c', '#247d68', '#0a7e5d', '#087557', '#04674d', '#00543d']
-                  : ['#ae545a', '#be424e', '#c93545', '#c02a3a', '#af2333', '#9e1628'])[
-                  Math.min(5, Math.floor(Math.abs(g.pct) * 1.7))
-                ],
+                color: sectorHeatStyle(g.pct).color,
               },
             })),
           },
@@ -649,7 +678,7 @@ const app = createApp({
       const labels = ['≤-7', '-7~-5', '-5~-3', '-3~0', '0', '0~3', '3~5', '5~7', '≥7'];
       return {
         animation: false,
-        grid: { top: 26, left: 5, right: 5, bottom: 25 },
+        grid: { top: 32, left: 5, right: 5, bottom: 28 },
         tooltip: { ...tooltip, formatter: (p) => `${p.name}%：${p.value} 只` },
         xAxis: {
           ...axis,
@@ -661,7 +690,7 @@ const app = createApp({
         yAxis: {
           ...axis,
           axisLabel: { show: false },
-          splitNumber: 3,
+          splitNumber: 5,
           splitLine: { lineStyle: { type: 'dashed', color: '#e9edf1' } },
         },
         series: [

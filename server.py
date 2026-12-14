@@ -134,7 +134,7 @@ def schedule():
         base = DATA / "concepts.json" if (DATA / "concepts.json").exists() else ROOT / "concepts.json"
         if not base.exists() or time.time() - base.stat().st_mtime > 86400:
             pool.submit(update_concepts)
-        time.sleep(90)
+        time.sleep(15)
         if trading():
             refresh()
 
