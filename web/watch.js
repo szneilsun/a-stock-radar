@@ -107,7 +107,14 @@ const watchViews = {
           const main = flow?.items?.find(s => s.time === day)?.main;
           let funding = live;
           if (!funding && main != null)
-            funding = { main, source: flow.source, mainTitle: flow.source + ' ' + day + ' · 主力净额（大单＋超大单）', stale: flow.stale };
+            funding = { main, source: flow.source, mainTitle: flow.source + ' ' + day + (flow.source === '新浪财经' ? ' · 主力净额（新浪口径）' : ' · 主力净额（大单＋超大单）'), stale: flow.stale };
+          if (!funding && !code.startsWith('92')) {
+            const backup = await api('funds?kind=main&code=' + code + (force ? '&refresh=1' : '')).catch(() => null);
+            if (serial !== this.watchSerial) return;
+            const tick = backup?.items?.find(r => r.time.startsWith(day + ' ') && Number.isFinite(r.main));
+            if (tick) funding = { main: tick.main, source: backup.source,
+              mainTitle: backup.source + ' ' + tick.time + ' · 主力净额（新浪口径）', stale: backup.stale };
+          }
           if (!funding && old.main != null)
             funding = { main: old.main, source: old.source, mainTitle: old.mainTitle, stale: true };
           this.watchExtra[code] = {

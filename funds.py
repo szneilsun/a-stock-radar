@@ -22,6 +22,8 @@ _MARKETS = {
 _CODE = r"(?:(?:60|68|00|30)[0-9]{4}|920[0-9]{3})"
 _FLOW = ("main", "small", "medium", "large", "super")
 _LOCKS = [threading.Lock() for _ in range(64)]
+_SINA_LOCK = threading.Lock()
+_sina_snapshot = (0, {})
 
 
 def _num(value):
@@ -59,7 +61,43 @@ def _series(kind, code):
         rows.append(dict(time=stamp, **dict(zip(_FLOW, map(_num, values)))))
     if minute and rows:
         rows = [r for r in rows if r["time"][:10] == rows[-1]["time"][:10]]
+    if not rows:
+        raise ValueError("暂无资金数据")
     return {"items": rows, "at": rows[-1]["time"]}
+
+
+def _sina_series(kind, code):
+    symbol = ("sh" if code.startswith("6") else "sz") + code
+    minute = kind == "minute"
+    path = "ssx_ggzj_fszs" if minute else "ssl_qsfx_zjlrqs"
+    url = "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow."
+    raw = json.loads(_get(url + path + "?daima=" + symbol + "&num=250", timeout=7))
+    entries = raw[1] if minute else raw
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("暂无资金数据")
+    rows = []
+    for r in entries:
+        stamp = datetime.strptime(r["opendate"], "%Y-%m-%d").date().isoformat()
+        if minute:
+            stamp += " " + datetime.strptime(r["ticktime"], "%H:%M:%S").strftime("%H:%M")
+            rate = _num(r.get("r0_ratio"))
+            rows.append(
+                dict(
+                    time=stamp,
+                    net=_num(r["netamount"]),
+                    inflow=_num(r["inamount"]),
+                    outflow=_num(r["outamount"]),
+                    rate=rate * 100 if rate is not None else None,
+                )
+            )
+        else:
+            rows.append(dict(time=stamp, main=_num(r["r0_net"]), net=_num(r["netamount"])))
+    rows.sort(key=lambda r: r["time"])
+    if minute:
+        rows = [r for r in rows if r["time"][:10] == rows[-1]["time"][:10]]
+    else:
+        rows = rows[-120:]
+    return dict(items=rows, at=rows[-1]["time"], message="新浪口径 · 分时为总净额" if minute else "新浪口径")
 
 
 def _ticks(code):
@@ -153,6 +191,72 @@ def _ranking(kind):
     )
 
 
+def _sina(kind, *, watch=False):
+    stock = kind == "stocks"
+    base = "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_bkzj_"
+    suffix = (
+        "ssggzj?page=1&num=10000&sort=r0_net&asc=0"
+        if stock
+        else "bk?page=1&num=500&sort=netamount&asc=0&fenlei=" + str(int(kind == "concept"))
+    )
+    rows = json.loads(_get(base + suffix, timeout=8).decode("gb18030"))
+    if watch:
+        return {row["symbol"]: row for row in rows}
+    items = []
+    for row in rows:
+        code = row["symbol"][2:] if stock else row["category"]
+        if stock and not re.fullmatch(_CODE, code):
+            continue
+        change = _num(row.get("changeratio" if stock else "avg_changeratio"))
+        items.append(
+            dict(
+                code=code,
+                name=row["name"],
+                price=_num(row.get("trade")),
+                change=change * 100 if change is not None else None,
+                main=_num(row.get("r0_net")),
+                retail=_num(row.get("r3_net")),
+                net=_num(row.get("netamount")),
+            )
+        )
+    metric = "main" if stock else "net"
+    if not any(r[metric] is not None for r in items):
+        raise ValueError("暂无资金排行")
+    items.sort(key=lambda r: (r[metric] is not None, r[metric]), reverse=True)
+    return dict(
+        items=items,
+        at=None,
+        total=len(items),
+        partial=len(rows) >= (10000 if stock else 500),
+        message="备用源，仅列可用口径",
+        metric=metric,
+    )
+
+
+def _sina_main(code, ttl):
+    global _sina_snapshot
+    # Share one ranking download across the watchlist, including failed attempts.
+    with _SINA_LOCK:
+        expires, rows = _sina_snapshot
+        if time.monotonic() >= expires:
+            try:
+                rows = _sina("stocks", watch=True)
+            except _ERRORS:
+                rows = {}
+            _sina_snapshot = (time.monotonic() + ttl, rows)
+    symbol = ("sh" if code.startswith("6") else "sz") + code
+    quote = rows.get(symbol, {})
+    main = _num(quote.get("r0_net"))
+    inflow, outflow, ratio = (_num(quote.get(k)) for k in ("inamount", "outamount", "r0_ratio"))
+    if None in (main, inflow, outflow, ratio) or inflow + outflow <= 0:
+        raise ValueError("暂无新浪主力净额")
+    # The ranking is undated. Identify the matching minute, never use fetch time or total net.
+    for tick in reversed(_sina_series("minute", code)["items"]):
+        if (tick["inflow"], tick["outflow"], tick["rate"]) == (inflow, outflow, ratio * 100):
+            return dict(items=[dict(time=tick["time"], main=main)], at=tick["time"])
+    raise ValueError("主力资金时间未核实")
+
+
 def _watch(codes):
     if not 1 <= len(codes) <= 50 or not all(re.fullmatch(_CODE, c) for c in codes):
         raise ValueError("无效自选代码")
@@ -181,30 +285,42 @@ def query(params, data_dir, ttl):
         or (kind == "main" and code.startswith("92"))
     ):
         raise ValueError("无效资金请求")
-    path = data_dir / "funds" / f"v3-{kind}{code}.json"
-    source = "腾讯行情" if kind in ("book", "ticks") else "东方财富"
+    path = data_dir / "funds" / f"v4-{kind}{code}.json"
     with _LOCKS[hash(path) % len(_LOCKS)]:
         cached = None
         try:
             old = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(old, dict) and old.get("items") and old.get("kind") == kind and old.get("source") == source:
+            if isinstance(old, dict) and old.get("items") and old.get("kind") == kind and old.get("source") in ("东方财富", "新浪财经", "腾讯行情"):
                 cached = old
                 if params.get("refresh") != "1" and 0 <= time.time() - path.stat().st_mtime < ttl:
                     return cached
         except _ERRORS:
             pass
+        source = "腾讯行情" if kind in ("book", "ticks") else "东方财富"
+        if kind == "main":
+            source = "新浪财经"
         try:
-            result = (
-                _ranking(kind)
-                if kind in _MARKETS
-                else _book(code)
-                if kind == "book"
-                else _ticks(code)
-                if kind == "ticks"
-                else _series("minute" if kind == "main" else kind, code)
-            )
-            if kind not in ("book", "ticks") and not any(r["main"] is not None for r in result["items"]):
-                raise ValueError("暂无净流入数据")
+            try:
+                result = (
+                    _sina_main(code, ttl)
+                    if kind == "main"
+                    else _ranking(kind)
+                    if kind in _MARKETS
+                    else _book(code)
+                    if kind == "book"
+                    else _ticks(code)
+                    if kind == "ticks"
+                    else _series(kind, code)
+                )
+                if kind not in ("book", "ticks") and not any(r["main"] is not None for r in result["items"]):
+                    raise ValueError("暂无净流入数据")
+            except _ERRORS:
+                if kind in ("book", "ticks", "main") or code.startswith("92"):
+                    raise
+                result = _sina(kind) if kind in _MARKETS else _sina_series(kind, code)
+                source = "新浪财经"
+                if not any(any(_num(r.get(k)) is not None for k in ("main", "net")) for r in result.get("items", [])):
+                    raise ValueError("暂无可用资金数据")
         except _ERRORS:
             if cached:
                 return dict(cached, stale=True, message="更新失败，显示上次缓存")
