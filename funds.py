@@ -227,7 +227,7 @@ def _sina(kind):
     )
 
 
-def query(params, data_dir):
+def query(params, data_dir, ttl):
     kind = params.get("kind", "stocks")
     code = "" if kind in _MARKETS else params.get("code", "")
     if kind not in _MARKETS and (
@@ -241,7 +241,7 @@ def query(params, data_dir):
             old = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(old, dict) and old.get("items") and old.get("kind") == kind:
                 cached = old
-                if params.get("refresh") != "1" and 0 <= time.time() - path.stat().st_mtime < 90:
+                if params.get("refresh") != "1" and 0 <= time.time() - path.stat().st_mtime < ttl:
                     return cached
         except _ERRORS:
             pass

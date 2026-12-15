@@ -24,10 +24,12 @@
         <div class="wrap bar">
           <button class="brand" @click="go(0)"><img src="/signal.png" width="32" height="32" alt="">资金雷达</button>
           <nav ref="topNav">
-            <button v-for="i in [0,4,1,2,3,5,6,7]" :key="i" :class="{active:!reading&&i===tab}" @click="i>=5?openView(['lab','funds','recap'][i-5]):go(i)">
+            <button v-for="i in [0,4,1,2,3,5,6]" :key="i" :class="{active:!reading&&i===tab}" @click="i>=5?openView(['lab','funds'][i-5]):go(i)">
               <i-c :n="tabs[i][1]"></i-c>{{tabs[i][0]}}
             </button>
             <button :class="{active:reading}" @click="openView('outlook')"><i-c n="BookOpen"></i-c>盘前研报</button>
+            <button :class="{active:tab===8}" @click="openView('session')"><i-c n="Radar"></i-c>盘中新闻</button>
+            <button :class="{active:tab===7}" @click="openView('recap')"><i-c n="Clock3"></i-c>盘后复盘</button>
           </nav>
           <div class="tools">
             <label class="theme-picker" :title="'颜色模式：'+modes[mode].label">
@@ -59,7 +61,8 @@
         v-model:favorites="cloudWatch" @sector="openCloud" @stock="detail"
         @back="go(0)" @list="cloudList"></market-cloud>
       <close-review v-if="tab===7&&!code&&!reading&&!cloud" :auto="auto" @stock="detail" @index="indexDetail" @view="openView"></close-review>
-      <main class="wrap" :class="{'watch-page':tab===4}" v-if="tab!==7&&!code&&!reading&&!cloud">
+      <session-news v-if="tab===8&&!code&&!reading&&!cloud" :auto="auto" @stock="detail" @index="indexDetail"></session-news>
+      <main class="wrap" :class="{'watch-page':tab===4}" v-if="tab<7&&!code&&!reading&&!cloud">
         <div class="title line">
           <button v-if="boardPage" @click="go(0)" title="返回市场总览"><i-c n="ChevronLeft"></i-c></button>
           <h1>{{boardPage?boards[board]:tabs[tab][0]}}</h1>
@@ -512,8 +515,8 @@
                 </p>
               </div>
               <p>
-                已存 {{data.imported}} 条股票日记录。交易时段每 15
-                秒同步已配置的来源。导入组优先，未导入组可展示本地公式。明盘不推算。
+                已存 {{data.imported}} 条股票日记录。交易时段每 5 秒、非交易时段每 30 秒同步已配置的来源。
+                导入组优先，未导入组可展示本地公式。明盘不推算。
               </p>
               <h3>手动接入</h3>
               <p>导入已授权的 JSON 指标文件。同一股票同日按来源组保留最新快照。</p>
@@ -594,8 +597,12 @@
               <select v-if="!isIndex&&!['minute','five'].includes(chartMode)" aria-label="复权方式" v-model="adjust" @change="switchChart(chartMode)">
                 <option value="qfq">前复权</option><option value="raw">不复权</option><option value="hfq">后复权</option>
               </select>
+              <div v-if="!['minute','five'].includes(chartMode)" class="k-options">
+                <label><input type="checkbox" v-model="showMa15">MA15</label>
+                <label><input type="checkbox" v-model="showMacd">MACD</label>
+              </div>
               <div v-if="chartMode==='day'" class="segments k-periods">
-                <button v-for="n in [5,10,15,30,60,120,250]" :class="{on:period===n}" :aria-pressed="period===n" @click="period=n">{{n}}日</button>
+                <button v-for="n in [5,10,15,30,60,120,250]" :class="{on:activePeriod===n}" :aria-pressed="activePeriod===n" @click="setPeriod(n)">{{n}}日</button>
               </div>
                 <button v-if="chartMode==='minute'" title="刷新分时" :disabled="minuteBusy" @click="loadMinutes()">
                   <i-c n="RefreshCw" :class="{spin:minuteBusy}" :s="15"></i-c>刷新分时
@@ -618,15 +625,39 @@
                 <p v-else>{{seriesBusy?'正在获取五日分时…':seriesError||'暂无五日分时'}}</p>
               </div>
               <div class="plot" v-else>
-              <div v-if="chartBars.length" class="ma-key">MA
-                <span v-for="(color,n) in maColors" :style="{color}">MA{{n}}:{{num(averages[n].at(-1))}}</span>
+              <template v-if="chartBars.length">
+              <div class="ma-key">
+                <b>{{candleReadout.date}}</b>
+                <span v-for="(color,n) in maColors" :style="{color}">MA{{n}} {{num(averages[n][candleReadout.i])}}</span>
               </div>
-              <chart
-                class="candles"
-                :style="{height:showSignals?'864px':'650px'}"
-                v-if="chartBars.length"
-                :option="candle"
-              ></chart>
+              <div class="k-stage">
+                <chart class="candles" ref="candleChart" :key="code+chartMode+adjust" :track-candle="true"
+                  :style="{height:candleHeight+'px'}" :option="candle"
+                  @cursor="candleCursor=$event" @range="zoomStart=$event.startValue;zoomEnd=$event.endValue"></chart>
+                <div class="k-readout" :style="readoutTop(1)">
+                  <b>成交量</b><span>{{money(candleReadout.volume)}}手</span>
+                </div>
+                <div v-if="showMacd" class="k-readout" :style="readoutTop(2)">
+                  <b>MACD(12,26,9)</b>
+                  <span v-for="key in ['dif','dea','macd']" :style="{color:candle.series.find(s=>s.name===key.toUpperCase()).color}" :class="key==='macd'?tone(candleReadout.macd):''">
+                    {{key.toUpperCase()}} {{candleReadout[key]?.toFixed(3)??'—'}}
+                  </span>
+                </div>
+                <template v-if="showSignals">
+                  <div class="k-readout k-dark" :style="readoutTop(-2)">
+                    <b>暗盘资金</b>
+                    <span v-for="(label,k) in {dark:'当日',dark3:'三日',dark5:'五日'}" :class="tone(candleReadout.row[k])">{{label}} {{format({main:candleReadout.row[k]},'main')}}</span>
+                    <span class="k-cyan">资金威力值 {{signed(candleReadout.row.power)}}</span>
+                    <span :class="tone(candleReadout.main)">主力净流入 {{format(candleReadout,'main')}}</span>
+                  </div>
+                  <div class="k-readout" :style="readoutTop(-1)">
+                    <b>AI机构活跃度</b>
+                    <span v-for="line in activityRefs" :style="{color:line.lineStyle.color}">{{line.name}} {{num(line.yAxis)}}</span>
+                    <span class="k-cyan">活跃度 {{num(candleReadout.row.activity)}}</span>
+                  </div>
+                </template>
+              </div>
+              </template>
               <p v-else-if="busy||seriesBusy">正在获取历史行情…</p>
               <p v-else>{{seriesError||'暂未获取到该周期行情'}}
                 <button class="box" @click="retryChart"><i-c n="RefreshCw" :s="14"></i-c>重试</button>
@@ -640,7 +671,8 @@
             <chart :option="plot.option" class="radar-chart"></chart>
           </section>
         </div>
-        <stock-funds v-if="!isIndex&&!selected&&!code.startsWith('920')" :key="code" :code="code" :auto="auto"></stock-funds>
+        <stock-funds v-if="!isIndex&&!selected&&!code.startsWith('920')" :key="code" :code="code" :auto="auto"
+          :daily="chartMode==='day'" @flows="fundHistory=$event"></stock-funds>
         <chip-panel v-if="!isIndex&&bars.length" :bars="bars" :code="code"></chip-panel>
         <div class="research-row">
           <section>
@@ -705,6 +737,7 @@
     <script src="/pulse.js"></script>
     <script src="/lab.js"></script>
     <script src="/recap.js"></script>
+    <script src="/session.js"></script>
     <script src="/watch.js"></script>
     <script src="/app.js"></script>
   </body>

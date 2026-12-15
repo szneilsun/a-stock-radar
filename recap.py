@@ -9,14 +9,9 @@ import limits
 import research
 
 
-def summarize(snap):
-    day = snap["asof"][:10]
-    if snap["asof"][11:16] < "15:00" or not snap["stocks"]:
-        raise ValueError("尚未收盘")
+def sector_stats(stocks):
     groups = defaultdict(list)
-    changes = []
-    for stock in snap["stocks"]:
-        changes.append(stock["pct"])
+    for stock in stocks:
         sector = stock.get("sector")
         if sector and sector not in ("未分类", "未知", "其他"):
             groups[sector].append(stock)
@@ -35,6 +30,15 @@ def summarize(snap):
             )
         )
     sectors.sort(key=lambda s: s["pct"], reverse=True)
+    return sectors
+
+
+def summarize(snap):
+    day = snap["asof"][:10]
+    if snap["asof"][11:16] < "15:00" or not snap["stocks"]:
+        raise ValueError("尚未收盘")
+    changes = [s["pct"] for s in snap["stocks"]]
+    sectors = sector_stats(snap["stocks"])
     flow = snap.get("marketTurnover") or {}
     if flow.get("clock") != "15:00":
         flow = dict(scope="沪深成交样本", amount=sum(s["amount"] for s in snap["stocks"]))

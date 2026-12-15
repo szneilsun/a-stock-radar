@@ -272,9 +272,15 @@ def _detail_symbol(code):
     return "bj" + code if isinstance(code, str) and re.fullmatch(r"920[0-9]{3}", code) else _symbol(code)
 
 
+def _chart_count(symbol):
+    # Warm up MA250 before the longest visible 250-bar stock window.
+    return 250 if INDEX_CODE.fullmatch(symbol) else 500
+
+
 def history(code):
-    """Up to 250 ascending daily bars, forward adjusted if available, volume in lots."""
-    return _daily(_detail_symbol(code), 250)
+    """Ascending daily bars, forward adjusted if available, volume in lots."""
+    symbol = _detail_symbol(code)
+    return _daily(symbol, _chart_count(symbol))
 
 
 def price_series(code, unit, adjust):
@@ -295,7 +301,7 @@ def price_series(code, unit, adjust):
         raise ValueError("周期或复权方式无效")
     adj = "" if adjust == "raw" or INDEX_CODE.fullmatch(symbol) else adjust
     if unit != "year":
-        return _daily(symbol, 250, unit, adj)
+        return _daily(symbol, _chart_count(symbol), unit, adj)
     years = {}
     for bar in _daily(symbol, 600, "month", adj):
         key = bar["date"][:4]
@@ -460,6 +466,9 @@ def index_spark(item, chart, previous):
     item.update(sparkTimes=times, sparkDate=day if times else None, spark=[points[t] for t in times])
 
 
+_directory = {}
+
+
 def snapshot(previous_indices=()):
     """Latest provider timestamp (China time), yuan amounts and percentage points."""
     deadline = monotonic() + 12
@@ -468,10 +477,12 @@ def snapshot(previous_indices=()):
         previous = {idx["code"]: idx for idx in previous_indices}
         sessions = pool.submit(_daily, _INDICES[0], 65)
         flows = [pool.submit(_market_minutes, s) for s in ("sh000001", "sz399001", "bj899050")]
-        initials = {}
+        # Stock codes, pinyin and industry labels do not change on every quote tick.
+        cached = monotonic() < _directory.get("expires", 0)
+        initials = _directory["initials"] if cached else {}
         quotes = market.result()
         sparks = {s: pool.submit(intraday, s, quotes[s][0][:10]) for s in _INDICES if s in quotes}
-        symbols = _universe(initials)
+        symbols = _directory["symbols"] if cached else _universe(initials)
         indices, stamps = [], []
         for s in _INDICES:
             if s not in quotes:
@@ -502,7 +513,10 @@ def snapshot(previous_indices=()):
         stocks, extra = [], []
         groups = [symbols[i : i + 300] for i in range(0, len(symbols), 300)]
         results = pool.map(batch, groups)
-        labels = _sectors(stamps[0], pool, deadline)
+        labels = _directory["labels"] if cached else _sectors(stamps[0], pool, deadline)
+        if not cached:
+            ttl = 3600 if initials and labels else 60
+            _directory.update(symbols=symbols, initials=initials, labels=labels, expires=monotonic()+ttl)
         for result in results:
             for stamp, item in result.values():
                 if stamp[:10] != stamps[0][:10]:

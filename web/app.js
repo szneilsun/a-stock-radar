@@ -338,6 +338,20 @@ async function api(path, body) {
   if (!resp.ok) throw Error(obj.error || '请求失败');
   return obj;
 }
+function marketTimer(callback) {
+  let last = Date.now();
+  return setInterval(() => {
+    const now = Date.now();
+    const shanghai = new Date(now + 8 * 3600000);
+    const day = shanghai.getUTCDay();
+    const minute = shanghai.getUTCHours() * 60 + shanghai.getUTCMinutes();
+    const open = day > 0 && day < 6 && ((minute >= 570 && minute < 690) || (minute >= 780 && minute < 900));
+    if (!open && now >= last && now - last < 29950) return;
+    last = now;
+    if (!document.hidden) callback();
+  }, 5000);
+}
+
 const app = createApp({
   mixins: [marketViews, watchViews, themeControl],
   data: () => ({
@@ -350,6 +364,7 @@ const app = createApp({
       ['策略回测', 'FlaskConical'],
       ['资金中心', 'ChartNoAxesColumn'],
       ['盘后复盘', 'Clock3'],
+      ['盘中新闻', 'Radar'],
     ],
     data: { stocks: [], indices: [], rules: {}, strategies: {}, feeds: {}, last: {} },
     tab: 0,
@@ -403,9 +418,16 @@ const app = createApp({
     minuteError: '',
     minuteRequest: 0,
     records: [],
-    period: 30,
+    period: 60,
+    showMacd: localStorage.radarMacd === 'true',
+    showMa15: localStorage.radarMa15 === 'true',
+    candleCursor: null,
+    zoomEnd: null,
+    zoomStart: null,
+    narrowChart: window.innerWidth < 850,
+    fundHistory: {},
     chartModes: { minute: '分时', five: '五日', day: '日K', week: '周K', month: '月K', year: '年K' },
-    chartMode: 'day',
+    chartMode: 'minute',
     adjust: 'qfq',
     seriesBars: [],
     seriesBusy: false,
@@ -502,6 +524,26 @@ const app = createApp({
     showSignals() {
       return this.chartMode === 'day' && this.records.length > 0;
     },
+    candleReadout() {
+      const i = this.candleCursor ?? this.zoomEnd ?? this.candle.xAxis[0].data.length - 1;
+      const date = this.candle.xAxis[0].data[i];
+      const row = this.records.find(r => r.date === date) || {};
+      const main = this.fundHistory[date] ?? (this.stock.asof?.slice(0, 10) === date ? this.stock.main : null);
+      const value = name => this.candle.series.find(s => s.name === name)?.data[i];
+      return { i, date, row, main, volume: value('成交量（手）')?.value,
+        dif: value('DIF'), dea: value('DEA'), macd: value('MACD')?.value };
+    },
+    activePeriod() {
+      if (this.zoomEnd == null) return this.period;
+      return this.zoomEnd === this.candle.xAxis[0].data.length - 1 ? this.zoomEnd - this.zoomStart + 1 : null;
+    },
+    candleHeight() {
+      const last = this.candle.grid.at(-1);
+      return last.top + last.height + 58;
+    },
+    activityRefs() {
+      return this.candle.series.find(s => s.name === '活跃度')?.markLine.data || [];
+    },
     signalNow() {
       const row = this.records.find(r=>r.date===(this.selected||this.data.day));
       return row ? {...this.stock,...row} : this.stock;
@@ -594,7 +636,7 @@ const app = createApp({
             if (i >= n) sum -= this.chartBars[i - n].close;
             return i + 1 < n ? null : +(sum / n).toFixed(3);
           })
-          .slice(-this.period);
+          .slice(-250);
       }
       return result;
     },
@@ -884,102 +926,109 @@ const app = createApp({
       };
     },
     candle() {
-      const bars = this.chartBars.slice(-this.period),
+      const up = darkTheme.value ? '#ff4d50' : '#dc2638';
+      const down = darkTheme.value ? '#52c41a' : '#34840d';
+      const bars = this.chartBars.slice(-250),
         days = bars.map((b) => b.date),
         rows = days.map((d) => (this.showSignals && this.records.find((r) => r.date === d)) || {});
       const volumes = bars.map((b) => b.volume / (this.code.startsWith('68') ? 100 : 1));
-      const prices = bars
-        .flatMap((b) => [b.low, b.high])
-        .concat(Object.values(this.averages).flat().filter(Number.isFinite));
-      const low = Math.min(...prices),
-        high = Math.max(...prices);
-      const step = Math.max(0.01, Math.ceil((high - low) * 30) / 100);
-      const floor = Math.floor(((low + high) / 2 - 2 * step) * 100) / 100;
-      // Warm up EMAs with all available history before selecting the visible window.
-      const macd = minuteMacd(this.chartBars.map((b) => ({ price: b.close }))).slice(-this.period);
-      const latestMacd = macd.filter(Boolean).at(-1);
-      const { min: macdMin, max: macdMax, interval: macdInterval, format: macdNum } = macdScale(macd);
+      const macd = this.showMacd ? minuteMacd(this.chartBars.map((b) => ({ price: b.close }))).slice(-250) : [];
+      const macdNum = macdScale(macd).format;
       const difColor = darkTheme.value ? '#ffc15b' : '#bc7300';
       const deaColor = darkTheme.value ? '#cb9bff' : '#8550c8';
-      const axes = this.showSignals ? [0, 1, 2, 3, 4] : [0, 1, 2];
+      // Panel IDs stay stable even when optional panels are hidden.
+      const axes = [0, 1, ...(this.showMacd ? [2] : []), ...(this.showSignals ? [3, 4] : [])];
+      const heights = [390, 98, 128, 94, 108];
+      const gaps = this.narrowChart ? [6, 30, 48, 70, 50] : [6, 30, 32, 32, 32];
+      let bottom = 0;
+      const zoom = {
+        xAxisIndex: axes.map((_, i) => i),
+        startValue: Math.max(0, days.length - this.period), endValue: days.length - 1,
+        minValueSpan: Math.min(4, days.length - 1), filterMode: 'filter',
+      };
+      const activityLines = [
+        { name: '生命线', yAxis: 1.56, lineStyle: { color: darkTheme.value ? '#ffffff' : '#374151', type: 'dashed' } },
+        { name: '强势线', yAxis: 3, lineStyle: { color: darkTheme.value ? '#ff3333' : '#cf1111', type: 'solid' } },
+        { name: '大牛线', yAxis: 6, lineStyle: { color: darkTheme.value ? '#ff00ff' : '#b500ad', type: 'dashed' } },
+      ];
+      const activityColor = darkTheme.value ? '#00e8ef' : '#007c89';
+      const activityValues = rows.map((r) => r.activity ?? null);
+      const [life, strong, bull] = activityLines.map((line) => line.yAxis);
+      const activityStyle = (value, i) => {
+        if (value > strong) return { color: up };
+        if (value < life) return { color: down };
+        return { color: 'transparent', borderColor: bars[i].close >= bars[i].open ? up : down, borderWidth: 1 };
+      };
       const gridLine = { show: true, lineStyle: { color: '#e9edf1' } };
-      const tick = (i) => (i + 1) % Math.ceil(days.length / 5) === 0 && i < days.length - 1;
-      const xs = (i) => ({
+      const xs = (i, gridIndex) => ({
         ...axis,
-        gridIndex: i,
+        gridIndex,
+        axisPointer: { label: { show: i === axes.at(-1) } },
         type: 'category',
         data: days,
-        splitLine: { ...gridLine, interval: tick },
+        splitLine: { show: false },
         axisLabel: {
           ...axis.axisLabel,
-          interval: tick,
+          interval: 'auto',
           hideOverlap: true,
           show: i === axes.at(-1),
           formatter: (v) =>
             this.chartMode === 'year' ? v.slice(0, 4) : this.chartMode === 'month' ? v.slice(0, 7) : v.slice(5),
         },
       });
-      const pos = (i) => ({ xAxisIndex: i, yAxisIndex: i });
+      const pos = (i) => ({ xAxisIndex: axes.indexOf(i), yAxisIndex: axes.indexOf(i) });
       const marks = rows.flatMap((r, i) =>
         ['G', 'S'].includes(r.gs)
           ? [
               {
-                coord: [i, r.gs === 'G' ? bars[i].low : bars[i].high],
+                coord: [days[i], r.gs === 'G' ? bars[i].low : bars[i].high],
                 value: r.gs,
                 symbol: 'circle',
-                symbolSize: 18,
-                symbolOffset: [0, r.gs === 'G' ? 12 : -12],
-                itemStyle: { color: r.gs === 'G' ? '#df9315' : green },
+                symbolSize: 14,
+                symbolOffset: [0, r.gs === 'G' ? 10 : -10],
+                itemStyle: { color: r.gs === 'G' ? '#ffcf43' : '#78cc35' },
               },
             ]
           : [],
       );
       const opt = {
         animation: false,
-        tooltip: { ...tooltip, trigger: 'axis', axisPointer: crossTooltip() },
+        tooltip: { ...tooltip, trigger: 'axis', axisPointer: crossTooltip(),
+          formatter: params => {
+            const date = params[0]?.axisValue;
+            const b = bars[days.indexOf(date)];
+            return b ? `${date}\n开 ${num(b.open)}   高 ${num(b.high)}\n收 ${num(b.close)}   低 ${num(b.low)}` : '';
+          } },
         axisPointer: { link: [{ xAxisIndex: 'all' }] },
-        grid: axes.map((i) => ({
-          top: [5, 294, 470, 659, 762][i],
-          height: [289, 126, 150, 72, 72][i],
-          left: 58,
-          right: 14,
-          show: true,
-          borderColor: '#e9edf1',
-        })),
-        title: axes.slice(1).map((i) => ({
-          text: ['', '成交量：' + money(volumes.at(-1)) + '手', 'MACD(12,26,9)', '暗盘资金（万元）', '机构活跃度'][i],
-          subtext: i === 2 && latestMacd
-            ? `{dif|DIF ${macdNum(latestMacd.dif)}}  {dea|DEA ${macdNum(latestMacd.dea)}}  {macd|MACD ${macdNum(latestMacd.macd)}}`
-            : '',
-          itemGap: 4,
-          subtextStyle: {
-            fontSize: 10,
-            rich: { dif: { color: difColor }, dea: { color: deaColor }, macd: { color: latestMacd?.macd >= 0 ? red : green } },
-          },
-          left: 0,
-          top: [0, 301, 432, 636, 739][i],
-          textStyle: { color: '#868b90', fontWeight: 'normal', fontSize: 12 },
-        })),
+        dataZoom: [
+          { ...zoom, type: 'inside', zoomOnMouseWheel: true, preventDefaultMouseMove: false },
+          { ...zoom, type: 'slider', bottom: 4, height: 22, left: 58, right: 14, showDetail: false,
+            brushSelect: false, fillerColor: 'rgba(80,138,255,0.22)' },
+        ],
+        grid: axes.map(i => {
+          const top = bottom + gaps[i];
+          bottom = top + heights[i];
+          return { top, height: heights[i], left: 58, right: 14, show: true, borderColor: '#e9edf1' };
+        }),
         xAxis: axes.map(xs),
-        yAxis: axes.map((i) => ({
+        yAxis: axes.map((i, gridIndex) => ({
           ...axis,
           axisPointer: priceCrosshair(i === 2 ? macdNum : i === 0 ? num : money),
           axisLabel: {
             ...axis.axisLabel,
-            inside: true,
+            inside: false,
             show: i !== 1,
-            margin: 3,
-            backgroundColor: '#ffffffda',
-            formatter: (v, j) => (i === 2 ? macdNum(v) : i ? money(v) : `{p${j}|${num(v)}}`),
-            rich: { p0: { verticalAlign: 'bottom' }, p4: { verticalAlign: 'top' } },
+            margin: 6,
+            hideOverlap: true,
+            formatter: i === 2 ? macdNum : i === 3 ? money : v => num(v),
           },
           z: i === 0 ? 5 : 0,
-          min: i === 0 ? floor : i === 2 ? macdMin : undefined,
-          interval: i === 0 ? step : i === 2 ? macdInterval : undefined,
-          max: i === 0 ? floor + 4 * step : i === 1 ? ({ max }) => max * 1.35 : i === 2 ? macdMax : undefined,
+          min: i === 0 ? ({min,max}) => min - Math.max(0.02, (max-min)*0.08) : i === 4 ? 0 : undefined,
+          max: i === 0 ? ({min,max}) => max + Math.max(0.02, (max-min)*0.08)
+            : i === 4 ? ({ max }) => Math.max(7, Math.ceil((max || 0) * 1.08)) : undefined,
           scale: !i,
-          gridIndex: i,
-          splitNumber: i ? 2 : 4,
+          gridIndex,
+          splitNumber: i === 0 ? 6 : i === 2 ? 5 : 2,
           splitLine: gridLine,
         })),
         series: [
@@ -989,8 +1038,8 @@ const app = createApp({
             barMaxWidth: 48,
             name: this.chartModes[this.chartMode],
             data: bars.map((b) => [b.open, b.close, b.low, b.high]),
-            itemStyle: { color: '#fff', color0: '#51c1a5', borderColor: '#ff122f', borderColor0: '#51c1a5' },
-            markPoint: { data: marks, label: { formatter: '{c}', color: '#fff' } },
+            itemStyle: { color: up, color0: down, borderColor: up, borderColor0: down, borderWidth: 1 },
+            markPoint: { data: marks, label: { formatter: '{c}', fontSize: 10, color: '#151820' } },
           },
           {
             type: 'bar',
@@ -1000,38 +1049,58 @@ const app = createApp({
             barMaxWidth: 48,
             data: bars.map((b, i) => ({
               value: volumes[i],
-              itemStyle: { color: b.close >= b.open ? '#dc0025' : '#51c1a5' },
+              itemStyle: { color: b.close >= b.open ? up : down },
             })),
           },
           {
             type: 'bar',
             ...pos(3),
-            name: '暗盘（万）',
+            name: '暗盘资金',
             data: rows.map((r) => ({
-              value: r.dark == null ? null : +num(r.dark / 10000),
-              itemStyle: { color: r.dark < 0 ? green : red },
+              value: r.dark ?? null,
+              itemStyle: { color: r.dark < 0 ? down : up },
             })),
           },
           {
             type: 'bar',
             ...pos(4),
             name: '活跃度',
-            data: rows.map((r) => r.activity ?? null),
-            color: '#457bd1',
+            stack: 'activity',
+            barWidth: '60%',
+            barMaxWidth: 42,
+            data: activityValues.map((value, i) => value == null ? null : { value: Math.min(value, bull), itemStyle: activityStyle(value, i) }),
             markLine: {
               symbol: 'none',
               silent: true,
               label: { show: false },
-              data: [1.56, 3, 6].map((yAxis) => ({ yAxis })),
+              lineStyle: { width: 1.5, opacity: 1 },
+              data: activityLines,
             },
+          },
+          {
+            type: 'bar', ...pos(4), stack: 'activity', name: '超大牛线',
+            color: darkTheme.value ? '#ed18ff' : '#a600ce',
+            data: activityValues.map(v => v > bull ? v - bull : null),
+            silent: true, tooltip: { show: false },
+          },
+          {
+            type: 'line',
+            ...pos(4),
+            name: '活跃度走势',
+            data: activityValues,
+            color: activityColor,
+            lineStyle: { width: 1.3 },
+            showSymbol: false,
+            silent: true,
+            tooltip: { show: false },
           },
         ],
       };
       if (!this.showSignals) opt.series.length = 2;
-      opt.series.push(
+      if (this.showMacd) opt.series.push(
         {
           type: 'bar', name: 'MACD', ...pos(2), barWidth: '65%', barMaxWidth: 42,
-          data: macd.map((m) => m && ({ value: m.macd, itemStyle: { color: m.macd >= 0 ? red : green } })),
+          data: macd.map((m) => m && ({ value: m.macd, itemStyle: { color: m.macd >= 0 ? up : down } })),
           tooltip: { valueFormatter: macdNum },
           markLine: {
             symbol: 'none', silent: true, label: { show: false },
@@ -1048,9 +1117,11 @@ const app = createApp({
         opt.series.push({
           type: 'line',
           name: 'MA' + n,
-          showSymbol: false,
+          showSymbol: this.averages[n].filter(Number.isFinite).length === 1,
+          symbol: 'circle',
+          symbolSize: 4,
           color,
-          lineStyle: { width: 1.5 },
+          lineStyle: { width: 1.1 },
           data: this.averages[n],
         }),
       );
@@ -1059,6 +1130,8 @@ const app = createApp({
   },
   watch: {
     tab: 'revealTab',
+    showMacd(v) { localStorage.radarMacd = v; },
+    showMa15(v) { localStorage.radarMa15 = v; },
     reading: 'revealTab',
     auto(v) {
       localStorage.auto = v;
@@ -1328,7 +1401,17 @@ const app = createApp({
         if (this.code === code) this.busy = false;
       }
     },
+    setPeriod(n) {
+      this.period = n;
+      this.candleCursor = this.zoomStart = this.zoomEnd = null;
+      this.$refs.candleChart?.resetRange(n);
+    },
+    readoutTop(index) {
+      const panel = this.candle.grid.at(index - 1);
+      return { top: `${panel.top + panel.height + 5}px` };
+    },
     async switchChart(mode, refresh = false) {
+      if (!refresh) this.candleCursor = this.zoomStart = this.zoomEnd = null;
       const id = ++this.seriesRequest;
       this.chartMode = mode;
       if (!refresh) this.seriesBars = [];
@@ -1360,11 +1443,15 @@ const app = createApp({
     },
     async loadIndexQuote() {
       const code = this.code;
+      if (this.indexUpdating === code) return;
+      this.indexUpdating = code;
       try {
         const quote = await api('indices?code=' + code);
         if (this.code === code) this.indexQuote = quote;
       } catch (e) {
         if (this.code === code) this.toast(e.message);
+      } finally {
+        if (this.indexUpdating === code) this.indexUpdating = null;
       }
     },
     indexDetail(code) {
@@ -1440,6 +1527,7 @@ const app = createApp({
     },
     async showStock(code) {
       this.code = code;
+      this.fundHistory = {};
       this.adjust = 'qfq';
       this.indexQuote = null;
       if (this.isIndex) {
@@ -1463,8 +1551,7 @@ const app = createApp({
       this.minutes = null;
       this.minuteBusy = false;
       this.minuteError = '';
-      this.switchChart(this.isIndex || this.selected ? 'day' : 'minute');
-      if (this.isIndex) this.loadMinutes();
+      this.switchChart(this.selected ? 'day' : 'minute');
       this.busy = true;
       this.records = [];
       this.bars = [];
@@ -1614,6 +1701,7 @@ const app = createApp({
   },
   mounted() {
     history.scrollRestoration = 'manual';
+    window.addEventListener('resize', () => { this.narrowChart = window.innerWidth < 850; });
     this.route();
     if (!this.reading) this.getIssue();
     window.addEventListener(
@@ -1623,35 +1711,43 @@ const app = createApp({
       },
       { passive: true },
     );
-    setInterval(() => {
-      if (!this.auto || document.hidden) return;
-      if (this.isIndex && this.data.trading) this.loadIndexQuote();
-      if (this.code && !this.selected && !this.f10Open && this.data.trading) {
+    marketTimer(() => {
+      if (!this.auto) return;
+      if (!this.loading) this.load();
+      if (!this.conceptDate) this.loadConcepts();
+      if (this.isIndex) this.loadIndexQuote();
+      if (this.code && !this.selected && !this.f10Open) {
+        this.loadMinutes();
         const code = this.code;
-        api('history?code=' + code)
-          .then((r) => {
-            if (this.code === code && r.bars.length) this.bars = markRaw(r.bars);
-          })
-          .catch(() => {});
-        if (this.chartMode !== 'minute' && !this.seriesBusy) this.switchChart(this.chartMode, true);
+        if (this.chartMode === 'day' && this.adjust === 'qfq') {
+          if (this.historyUpdating || this.busy) return;
+          this.historyUpdating = true;
+          api('history?code=' + code)
+            .then((r) => {
+              if (this.code === code && !this.selected && r.bars.length) this.bars = markRaw(r.bars);
+            })
+            .catch(() => {})
+            .finally(() => { this.historyUpdating = false; });
+        } else if (this.chartMode !== 'minute' && !this.seriesBusy) {
+          this.switchChart(this.chartMode, true);
+        }
       }
       if (this.code) return;
-      if (this.indicesOpen && !this.tab && this.data.trading) this.loadIndices();
+      if (this.indicesOpen && !this.tab) this.loadIndices();
       if (this.shortView) this.loadPools();
+    });
+    setInterval(() => {
+      if (!this.auto || document.hidden || this.code) return;
       if (!this.tab && !this.issueBusy && !location.hash.startsWith('#/outlook/')) this.getIssue();
     }, 90000);
     window.addEventListener('popstate', () => this.route());
     this.loadConcepts();
     this.load();
-    setInterval(() => {
-      if (this.auto && !document.hidden) {
-        this.load();
-        if (!this.conceptDate) this.loadConcepts();
-        if (this.data.trading) this.loadMinutes();
-      }
-    }, 15000);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && this.auto) this.loadMinutes();
+      if (!document.hidden && this.auto) {
+        if (!this.loading) this.load();
+        this.loadMinutes();
+      }
     });
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
@@ -1676,23 +1772,45 @@ app.component('i-c', {
   },
 });
 app.component('chart', {
-  props: ['option'],
+  props: ['option', 'trackCandle'],
   computed: {
     appearance() {
       return chartAppearance(this.option);
     },
   },
-  emits: ['choose'],
+  emits: ['choose', 'cursor', 'range'],
   template: '<div></div>',
   mounted() {
     this.instance = markRaw(echarts.init(this.$el));
     this.instance.setOption(this.appearance);
+    if (this.trackCandle) {
+      this.instance.on('updateAxisPointer', ({axesInfo}) => {
+        const index = axesInfo?.find(a => a.axisDim === 'x')?.value;
+        this.$emit('cursor', Number.isInteger(index) ? index : null);
+      });
+      this.instance.on('globalout', () => this.$emit('cursor', null));
+      this.instance.on('datazoom', () => {
+        const {startValue, endValue} = this.instance.getOption().dataZoom[0];
+        this.range = {startValue, endValue};
+        this.$emit('cursor', null);
+        this.$emit('range', this.range);
+      });
+    }
     this.instance.on('click', (e) => this.$emit('choose', e));
     this.ro = new ResizeObserver(() => this.instance.resize());
     this.ro.observe(this.$el);
   },
+  methods: {
+    resetRange(count) {
+      const size = this.option.xAxis[0].data.length;
+      this.instance.dispatchAction({type: 'dataZoom', startValue: Math.max(0, size-count), endValue: size-1});
+      this.range = null;
+    },
+  },
   watch: {
     appearance(opt) {
+      if (this.trackCandle && this.range)
+        opt = {...opt, dataZoom: opt.dataZoom.map(z => ({...z, ...this.range}))};
       this.instance.setOption(opt, true);
     },
   },
@@ -1714,4 +1832,5 @@ app.component('stock-funds', stockFunds);
 app.component('pulse-desk', pulseDesk);
 app.component('trade-lab', tradeLab);
 app.component('close-review', closeReview);
+app.component('session-news', sessionNews);
 app.mount('#app');

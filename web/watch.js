@@ -52,9 +52,7 @@ const watchViews = {
       this.watchLoading = false;
       if (!this.watchKey || !this.watch.length) return;
       const day = this.data.day;
-      const queue = this.watch.filter(
-        (code) => force || this.watchExtra[code]?.day !== day || Date.now() - this.watchExtra[code].at >= 90000,
-      );
+      const queue = [...this.watch];
       this.watchLoading = !!queue.length;
       const worker = async () => {
         while (queue.length && serial === this.watchSerial) {
@@ -88,10 +86,10 @@ const watchViews = {
     },
   },
   mounted() {
-    this.watchTimer = setInterval(() => {
-      if (this.auto && !document.hidden && this.watchKey && this.data.trading && !this.watchLoading)
+    this.watchTimer = marketTimer(() => {
+      if (this.auto && this.watchKey && !this.watchLoading)
         this.loadWatchQuotes();
-    }, 90000);
+    });
   },
   beforeUnmount() {
     clearInterval(this.watchTimer);

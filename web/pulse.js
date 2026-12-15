@@ -60,9 +60,9 @@ const pulseDesk = {
   },
   mounted() {
     this.load();
-    this.timer = setInterval(() => {
+    this.timer = marketTimer(() => {
       if (this.auto && !this.busy) this.load(true);
-    }, 90000);
+    });
   },
   beforeUnmount() {
     clearInterval(this.timer);

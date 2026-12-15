@@ -60,10 +60,13 @@ const themeControl = {
         mode.value = value;
       },
     },
-    maColors: () =>
-      darkTheme.value
-        ? { 5: '#ffb853', 10: '#cb9bff', 15: '#4fdcc6', 20: '#65baff' }
-        : { 5: '#a45600', 10: '#8740c2', 15: '#00746b', 20: '#006cb8' },
+    maColors() {
+      const colors = darkTheme.value
+        ? { 5: '#eeeeee', 10: '#ffb800', 20: '#ff39ef', 60: '#30f51a', 250: '#508aff' }
+        : { 5: '#404650', 10: '#a35b00', 20: '#b500a0', 60: '#247408', 250: '#225ed5' };
+      if (this.showMa15) colors[15] = darkTheme.value ? '#45dce0' : '#00747c';
+      return colors;
+    },
   },
 };
 
@@ -72,7 +75,8 @@ function chartAppearance(option) {
   const dark = darkTheme.value;
   const text = dark ? '#c6d1de' : '#526174',
     line = dark ? '#374454' : '#e0e6ed';
-  const surface = dark ? '#191e28' : '#ffffff';
+  const candle = option.series?.some?.((s) => s.type === 'candlestick');
+  const surface = dark ? (candle ? '#13161d' : '#191e28') : '#ffffff';
   const map = (value, fn) => (Array.isArray(value) ? value.map(fn) : fn(value));
   const out = { ...option, darkMode: dark, textStyle: { ...option.textStyle, color: text } };
   for (const key of ['xAxis', 'yAxis']) {
@@ -85,7 +89,7 @@ function chartAppearance(option) {
         ...axis,
         axisLabel: label,
         axisLine: { ...axis.axisLine, lineStyle: { ...axis.axisLine?.lineStyle, color: line } },
-        splitLine: { ...axis.splitLine, lineStyle: { ...axis.splitLine?.lineStyle, color: line } },
+        splitLine: { ...axis.splitLine, lineStyle: { ...axis.splitLine?.lineStyle, color: candle && dark ? '#292c34' : line } },
       };
     });
   }
@@ -109,11 +113,6 @@ function chartAppearance(option) {
     };
   if (option.series)
     out.series = map(option.series, (s) => {
-      if (s.type === 'candlestick')
-        return {
-          ...s,
-          itemStyle: { ...s.itemStyle, color: surface, borderWidth: 1.4, borderColor: dark ? '#ff6672' : '#ed1735' },
-        };
       if (s.type === 'treemap') return { ...s, itemStyle: { ...s.itemStyle, borderColor: surface } };
       if (s.label?.position === 'top') return { ...s, label: { ...s.label, color: text } };
       return s;

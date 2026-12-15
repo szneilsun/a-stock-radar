@@ -97,8 +97,13 @@ header {
   color: var(--accent);
 }
 .chart-tabs > button[aria-pressed='true'] {
-  color: var(--accent);
+  color: #171910;
+  background: #ffd64d;
+  border-color: #ffd64d;
   font-weight: 600;
+}
+[data-theme='dark'] .price-chart:has(.ma-key) {
+  background: #13161d;
 }
 .market-tabs button.on:hover,
 .cloud-tools .segments .on:hover {

@@ -20,6 +20,7 @@ import engine
 import formulas
 import funds
 import indicators
+import intranews
 import limits
 import pulse
 import quotes
@@ -55,6 +56,7 @@ pool = futures.ThreadPoolExecutor(4)
 brief_lock = threading.Lock()
 limit_lock = threading.Lock()
 recap_lock = threading.Lock()
+headlines_lock = threading.Lock()
 index_lock = threading.Lock()
 
 
@@ -97,7 +99,16 @@ def system_appearance():
 def trading():
     dt = now()
     t = dt.strftime("%H:%M")
-    return dt.weekday() < 5 and ("09:25" <= t <= "11:32" or "13:00" <= t <= "15:05")
+    return dt.weekday() < 5 and ("09:30" <= t < "11:30" or "13:00" <= t < "15:00")
+
+
+def sync_seconds():
+    return 5 if trading() else 30
+
+
+def live_ttl():
+    # Leave room for network latency between a poll starting and writing its cache.
+    return sync_seconds() - 1
 
 
 def cache():
@@ -119,6 +130,10 @@ def sync(key):
             if not result["stocks"] or not result["indices"] or result["asof"] < previous["asof"]:
                 raise ValueError("empty or outdated snapshot")
             save(DATA / "market.json", result)
+            if "09:30" <= result["asof"][11:16] < "13:00":
+                morning = intranews.market(result)
+                if morning:
+                    save(DATA / "morning.json", morning)
             if result["asof"][11:16] >= "15:00":
                 pool.submit(close_review, "", False, result)
             if sum("openedDown" in s for s in result["stocks"]) > 3000:
@@ -146,21 +161,20 @@ def refresh():
 
 
 def schedule():
-    refresh()
+    last_sync = float("-inf")
     next_archive_check = 0
     while True:
+        tick = time.monotonic()
+        if tick - last_sync >= sync_seconds():
+            refresh()
+            last_sync = tick
         base = DATA / "concepts.json" if (DATA / "concepts.json").exists() else ROOT / "concepts.json"
         if not base.exists() or time.time() - base.stat().st_mtime > 86400:
             pool.submit(update_concepts)
-        time.sleep(15)
-        if trading():
-            refresh()
         if time.monotonic() >= next_archive_check and not lab.job.get("running"):
             next_archive_check = time.monotonic() + 3600
-            try:
-                extend_formula_archive()
-            except (OSError, ValueError):
-                pass
+            pool.submit(extend_formula_archive)
+        time.sleep(max(0, tick + 5 - time.monotonic()))
 
 
 def extend_formula_archive():
@@ -213,7 +227,7 @@ def index_list():
     with index_lock:
         path = DATA / "indices.json"
         old = load(path, None)
-        if old and time.time() - path.stat().st_mtime < 90:
+        if old and time.time() - path.stat().st_mtime < live_ttl():
             return old
         try:
             result = dict(items=quotes.index_directory(), at=now().strftime("%Y-%m-%d %H:%M"))
@@ -254,7 +268,7 @@ def history(code):
         raise ValueError("股票代码无效")
     path = DATA / (code + ".json")
     old = load(path, [])
-    if old and time.time() - path.stat().st_mtime < (90 if trading() else 900):
+    if old and time.time() - path.stat().st_mtime < live_ttl():
         return old
     try:
         bars = quotes.history(code)
@@ -311,6 +325,37 @@ def formula_records(code):
             if len(window) == n and None not in window:
                 row[f"dark{n}"] = sum(window)
     return merged
+
+
+def session_report():
+    snap = cache()
+    stamp = now().strftime("%Y-%m-%d %H:%M:%S")
+    day = stamp[:10]
+    result = dict(day=day, now=stamp, indices=[], morning=None, current=None, outlook=None)
+    if snap["asof"][:10] != day or snap["asof"][11:16] < "09:30" or snap["asof"] > stamp:
+        return result
+    current = intranews.market(snap)
+    morning = current if snap["asof"][11:16] < "13:00" else load(DATA / "morning.json", None)
+    if morning and morning["asof"][:10] != day:
+        morning = None
+    indices = intranews.morning_indices(snap)
+    sh = next((i for i in snap["indices"] if i["code"] == "sh000001"), None)
+    if sh and sh.get("asof", "")[:10] == day and sh["asof"][11:16] >= "13:00":
+        result["latestSh"] = dict(price=sh["price"], clock=sh["asof"][11:16])
+    result.update(indices=indices, morning=morning, current=current, outlook=intranews.outlook(indices, morning))
+    return result
+
+
+def session_news(force):
+    with headlines_lock:
+        stamp = now().strftime("%Y-%m-%d %H:%M")
+        path = DATA / "session-news.json"
+        old = load(path, {})
+        if not force and old.get("updated", "")[:10] == stamp[:10] and time.time() - path.stat().st_mtime < live_ttl():
+            return old
+        result = intranews.headlines(stamp, old.get("items", []))
+        save(path, result)
+        return result
 
 
 def close_review(day="", force=False, snapshot=None):
@@ -406,7 +451,7 @@ def short_market(force=False):
                 row = load(path, {"day": d})
                 result.append(row)
                 fresh = row.get("at", "") >= d + " 15:05" or (
-                    path.exists() and time.time() - path.stat().st_mtime < 85
+                    path.exists() and time.time() - path.stat().st_mtime < live_ttl()
                 )
                 for k in ["ZT"] if i == 2 else ["ZT", "ZB", "DT"]:
                     if k not in row or not fresh or (force and i == 0):
@@ -586,9 +631,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(lab.status())
         elif p in ("/api/funds", "/api/pulse"):
             params = {k: v[0] for k, v in parse_qs(route.query).items()}
-            return self.reply((funds if p == "/api/funds" else pulse).query(params, DATA))
+            return self.reply((funds if p == "/api/funds" else pulse).query(params, DATA, live_ttl()))
         elif p == "/api/market":
             return self.reply(dashboard(parse_qs(route.query).get("date", [None])[0]))
+        elif p == "/api/session":
+            return self.reply(session_report())
+        elif p == "/api/session-news":
+            return self.reply(session_news("refresh" in parse_qs(route.query)))
         elif p == "/api/recap":
             query = parse_qs(route.query)
             return self.reply(close_review(query.get("date", [""])[0], "refresh" in query))

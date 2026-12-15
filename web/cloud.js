@@ -106,9 +106,9 @@ const marketCloud = {
     </main>`,
   mounted() {
     if (this.funded) this.loadFlow();
-    this.timer = setInterval(() => {
-      if (this.funded && this.auto && !document.hidden) this.loadFlow();
-    }, 90000);
+    this.timer = marketTimer(() => {
+      if (this.funded && this.auto) this.loadFlow();
+    });
     const { select, zoom } = cloudD3;
     this.surface = select(this.$refs.canvas);
     this.behavior = zoom()

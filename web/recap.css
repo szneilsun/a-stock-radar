@@ -20,6 +20,33 @@
 .recap {
   max-width: 1240px;
 }
+.session-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.session-filters input { min-width: 120px; flex: 1; }
+.session .segments { flex-wrap: wrap; height: auto; width: fit-content; }
+.session .recap-leader { display: grid; grid-template-columns: 1fr auto auto; gap: 14px; text-align: left; }
+.session .recap-leader small { display: block; margin-top: 4px; }
+.session .recap-event { overflow-wrap: anywhere; }
+.session-top a { display: grid; grid-template-columns: 36px 1fr; gap: 6px; padding: 6px 0; line-height: 1.6; white-space: normal; }
+.session-top b { color: var(--accent); }
+.session a:hover { color: var(--accent); }
+.session .recap-next h3 { color: var(--accent); }
+@media (max-width: 850px) {
+  .session .recap-columns > div:first-child { display: contents; }
+  .session .recap-columns > div:first-child article:last-child { order: 2; border-top: 1px solid var(--edge); }
+}
+.session .recap-columns > div { min-width: 0; }
+.session .recap-indices small { color: var(--mute); font-weight: 400; }
+.session .recap-intro { padding-block: 18px; }
+.session .recap-next h3 { margin-top: 0; }
+@media (min-width: 851px) and (max-width: 1450px) {
+  .bar nav button svg { display: none; }
+  .bar nav { gap: 12px; }
+}
 .recap .title {
   padding: 14px 0;
   gap: 10px;

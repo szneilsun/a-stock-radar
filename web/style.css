@@ -1535,8 +1535,29 @@ code {
 .minute-key span:last-child::before {
   border-top: 1px dashed #8492a4;
 }
-.candles {
-  height: 650px;
+.k-stage { position: relative; }
+.k-options, .k-options label, .k-readout {
+  display: flex;
+  align-items: center;
+  gap: 2px 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.k-options label { gap: 4px; cursor: pointer; }
+.k-options input { margin: 0; accent-color: var(--accent); }
+.k-readout {
+  position: absolute;
+  left: 4px;
+  right: 0;
+  line-height: 18px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.k-readout span { white-space: nowrap; }
+.k-cyan { color: #007c89; }
+[data-theme='dark'] .k-cyan { color: #00e8ef; }
+@media (max-width: 600px) {
+  .k-readout { font-size: 11px; gap: 0 7px; }
 }
 .warning,
 .toast {

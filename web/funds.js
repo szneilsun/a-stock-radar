@@ -16,9 +16,9 @@ const fundCommon = {
   data: () => ({ results: {}, loading: {}, labels: fundLabels, serial: 0 }),
   mounted() {
     this.refresh();
-    this.timer = setInterval(() => {
-      if (this.auto && !document.hidden) this.refresh();
-    }, 90000);
+    this.timer = marketTimer(() => {
+      if (this.auto) this.refresh();
+    });
   },
   beforeUnmount() {
     clearInterval(this.timer);
@@ -194,10 +194,17 @@ const fundsCenter = {
 };
 
 const stockFunds = {
-  props: ['code', 'auto'],
+  props: ['code', 'auto', 'daily'],
+  emits: ['flows'],
   mixins: [fundCommon],
   data: () => ({ kind: 'minute', ticks: false, fundKeys }),
   watch: {
+    daily(value) {
+      if (value && !this.results.history?.items.length) this.request('history');
+    },
+    dailyFlows(result) {
+      this.$emit('flows', result);
+    },
     code() {
       this.serial++;
       this.results = {};
@@ -206,6 +213,12 @@ const stockFunds = {
     },
   },
   computed: {
+    dailyFlows() {
+      const flows = Object.fromEntries((this.results.history?.items || []).map(r => [r.time, r.main]));
+      const latest = this.results.minute?.items.at(-1);
+      if (latest?.main != null) flows[latest.time.slice(0, 10)] ??= latest.main;
+      return flows;
+    },
     rows() {
       return this.results[this.kind]?.items || [];
     },
@@ -264,6 +277,7 @@ const stockFunds = {
     refresh(force = false) {
       if (this.code) {
         this.request(this.kind, force);
+        if (this.daily && this.kind !== 'history') this.request('history', force);
         this.request(this.ticks ? 'ticks' : 'book', force);
       }
     },

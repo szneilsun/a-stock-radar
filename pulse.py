@@ -174,7 +174,7 @@ def _seats(day, code):
         return day, [r for group in workers.map(side, ("BUY", "SELL")) for r in group]
 
 
-def query(params, data_dir):
+def query(params, data_dir, ttl):
     kind = params.get("kind", "reasons")
     day = params.get("day", "") if kind in ("reasons", "dragon", "seats") else ""
     code = params.get("code", "") if kind == "seats" else ""
@@ -198,7 +198,7 @@ def query(params, data_dir):
             cached = json.loads(path.read_text(encoding="utf8"))
             if isinstance(cached.get("items"), list) and "day" in cached and "at" in cached:
                 old = cached
-                if not params.get("refresh") and 0 <= time.time() - path.stat().st_mtime < 90:
+                if not params.get("refresh") and 0 <= time.time() - path.stat().st_mtime < ttl:
                     return old
         except (OSError, ValueError, AttributeError):
             pass
