@@ -22,6 +22,6 @@ python3 -B server.py
 
 ## macOS 与版本发布
 
-Mac 用户从 Releases 下载对应的 `macOS-arm64.zip`（Apple 芯片）或 `macOS-x64.zip`（Intel），解压后运行 AStockRadar.app。应用未经 Apple 公证。默认数据目录为 `~/Library/Application Support/AStockRadar`。
+Mac 用户从 Releases 下载对应的 `macOS-arm64.dmg`（Apple 芯片）或 `macOS-x64.dmg`（Intel），双击打开磁盘映像，将 AStockRadar.app 拖到 Applications，推出磁盘映像后从「应用程序」启动。应用未经 Apple 公证。默认数据目录为 `~/Library/Application Support/AStockRadar`。
 
 发布时更新 `VERSION` 和 `发布说明.md`，提交后推送与版本一致的 `vX.Y.Z` 标签。GitHub Actions 在 Windows 和两种 Mac 架构上并行构建并测试，全部通过才会创建包含三个包和校验文件的 Release。手动运行工作流只构建、不发布。

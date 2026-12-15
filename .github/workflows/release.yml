@@ -100,13 +100,24 @@ jobs:
           plutil -replace CFBundleVersion -string "$(cat VERSION)" "$plist"
           codesign --force --sign - dist/AStockRadar.app
           codesign --verify --deep --strict dist/AStockRadar.app
-      - name: Package and test extracted app
+      - name: Build and verify drag-install disk image
         run: |
-          name="AStockRadar-$(cat VERSION)-macOS-${{ matrix.arch }}.zip"
-          ditto -c -k --keepParent dist/AStockRadar.app "$name"
+          name="AStockRadar-$(cat VERSION)-macOS-${{ matrix.arch }}.dmg"
+          stage="$RUNNER_TEMP/image"
+          mount="$RUNNER_TEMP/mounted"
+          mkdir "$stage" "$mount" "$RUNNER_TEMP/独立测试"
+          ditto dist/AStockRadar.app "$stage/AStockRadar.app"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname "资金雷达 $(cat VERSION)" -srcfolder "$stage" -fs HFS+ -format UDZO "$name"
+          hdiutil verify "$name"
+          hdiutil attach "$name" -readonly -nobrowse -mountpoint "$mount"
+          trap 'hdiutil detach "$mount"' EXIT
+          test "$(readlink "$mount/Applications")" = /Applications
+          ditto "$mount/AStockRadar.app" "$RUNNER_TEMP/独立测试/AStockRadar.app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/独立测试/AStockRadar.app"
           shasum -a 256 "$name" > "$name.sha256"
-          mkdir "$RUNNER_TEMP/独立测试"
-          ditto -x -k "$name" "$RUNNER_TEMP/独立测试"
+      - name: Test installed application
+        run: |
           cd "$RUNNER_TEMP/独立测试"
           export RADAR_DATA="$PWD/本机数据"
           ./AStockRadar.app/Contents/MacOS/AStockRadar --no-browser &
@@ -120,7 +131,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: macOS-${{ matrix.arch }}
-          path: AStockRadar-*.zip*
+          path: AStockRadar-*.dmg*
           if-no-files-found: error
           retention-days: 7
 
@@ -145,7 +156,7 @@ jobs:
           version=$(cat VERSION)
           test "v$version" = "$GITHUB_REF_NAME"
           cd packages
-          for suffix in windows-x64.exe macOS-arm64.zip macOS-x64.zip; do
+          for suffix in windows-x64.exe macOS-arm64.dmg macOS-x64.dmg; do
             sha256sum -c "AStockRadar-$version-$suffix.sha256"
           done
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "资金雷达 $GITHUB_REF_NAME" \
