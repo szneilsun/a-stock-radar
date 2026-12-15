@@ -22,13 +22,14 @@ jobs:
           python-version: '3.12'
           architecture: x64
       - run: python -m unittest discover -s tests
+      - run: node tests/test-index-spark.cjs
       - name: Build standalone EXE
         run: |
           python -m pip install pyinstaller==6.16.0
           if ($LASTEXITCODE) { exit 1 }
           $version = (Get-Content VERSION -Raw).Trim()
           $name = "AStockRadar-$version-windows-x64"
-          python -m PyInstaller --onefile --console --name $name `
+          python -m PyInstaller --onefile --console --name $name --icon assets/Radar.ico `
             --add-data "web:web" --add-data "VERSION:." --add-data "数据接入.md:." `
             --add-data "*-LICENSE:." --add-data "ECharts-NOTICE:." server.py
           if ($LASTEXITCODE) { exit 1 }
@@ -90,12 +91,14 @@ jobs:
         run: |
           python -m pip install pyinstaller==6.16.0 certifi
           python -c 'import tkinter'
-          python -m PyInstaller --onedir --windowed --name AStockRadar \
+          python -m PyInstaller --onedir --windowed --name AStockRadar --icon assets/Radar.icns \
             --osx-bundle-identifier com.szneilsun.astockradar \
             --add-data 'web:web' --add-data 'VERSION:.' --add-data '数据接入.md:.' \
             --add-data '*-LICENSE:.' --add-data 'ECharts-NOTICE:.' server.py
           cp VERSION "$RUNNER_TEMP/version"
           plist=dist/AStockRadar.app/Contents/Info.plist
+          icon=$(plutil -extract CFBundleIconFile raw "$plist")
+          cmp assets/Radar.icns "dist/AStockRadar.app/Contents/Resources/$icon"
           plutil -replace CFBundleShortVersionString -string "$(cat VERSION)" "$plist"
           plutil -replace CFBundleVersion -string "$(cat VERSION)" "$plist"
           codesign --force --sign - dist/AStockRadar.app

@@ -1053,15 +1053,18 @@ const app = createApp({
     money,
     spark(idx) {
       const color = idx.pct >= 0 ? red : green;
+      const prices = new Map(idx.sparkTimes.map((time, i) => [time, idx.spark[i]]));
+      const cutoff = idx.asof.slice(11, 16);
       return {
         animation: false,
         grid: { left: 1, right: 2, top: 4, bottom: 3 },
-        xAxis: { type: 'category', data: idx.sparkTimes, show: false, boundaryGap: false },
+        xAxis: { type: 'category', data: slots, show: false, boundaryGap: false },
         yAxis: { show: false, scale: true },
         series: [
           {
             type: 'line',
-            data: idx.spark,
+            data: slots.map((time) => time <= cutoff ? (prices.get(time) ?? null) : null),
+            connectNulls: false,
             symbol: 'none',
             lineStyle: { color, width: 1.8 },
             areaStyle: {
