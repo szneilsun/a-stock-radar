@@ -14,6 +14,7 @@ const tradeLab = {
     scope: 'all',
     code: '',
     strategy: 'liquid',
+    local: true,
     slots: 5,
     interval: 3,
     costs: { capital: 100000, commission: 2.5, tax: 5, slip: 5 },
@@ -104,6 +105,7 @@ const tradeLab = {
         const p = { action, start: this.start, end: this.end, ...this.costs };
         if (action === 'run') {
           p.strategy = this.strategy;
+          p.local = this.local && !!this.strategies[this.strategy];
           p.slots = this.slots;
           p.interval = this.interval;
           p.codes =
@@ -120,6 +122,7 @@ const tradeLab = {
           this.previous =
             this.result?.curve.map((x) => x.day).join() === r.curve.map((x) => x.day).join() ? this.result : null;
           r.label =
+            (p.local?'本地公式 · 待核验 · ':'') +
             (this.rules[p.strategy] || this.strategies[p.strategy]) +
             ' · ' +
             p.slots +
@@ -172,8 +175,12 @@ const tradeLab = {
           <template v-if="!paper">
             <label>收盘选股<select v-model="strategy">
               <option v-for="(n,k) in rules" :value="k">{{n}}</option>
-              <optgroup label="需导入收盘指标"><option v-for="(n,k) in strategies" :value="k">{{n}}</option></optgroup>
+              <optgroup label="收盘指标"><option v-for="(n,k) in strategies" :value="k">{{n}}</option></optgroup>
             </select></label>
+            <label v-if="strategies[strategy]">指标来源<select v-model="local">
+              <option :value="true">本地公式 · 待核验</option><option :value="false">导入指标</option>
+            </select></label>
+            <small v-if="strategies[strategy]&&local">限自选或指定股票，最多 80 只</small>
             <label>范围<select v-model="scope"><option value="all">沪深全市场</option><option value="watch">我的自选</option><option value="codes">指定股票</option></select></label>
             <label v-if="scope==='codes'">股票代码<input required placeholder="逗号分隔" v-model="code"></label>
             <label>持仓上限<input required type="number" min="1" max="30" v-model.number="slots"></label>

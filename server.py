@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -16,6 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 import archive
 import briefing
 import engine
+import formulas
 import funds
 import indicators
 import limits
@@ -145,6 +147,7 @@ def refresh():
 
 def schedule():
     refresh()
+    next_archive_check = 0
     while True:
         base = DATA / "concepts.json" if (DATA / "concepts.json").exists() else ROOT / "concepts.json"
         if not base.exists() or time.time() - base.stat().st_mtime > 86400:
@@ -152,6 +155,27 @@ def schedule():
         time.sleep(15)
         if trading():
             refresh()
+        if time.monotonic() >= next_archive_check and not lab.job.get("running"):
+            next_archive_check = time.monotonic() + 3600
+            try:
+                extend_formula_archive()
+            except (OSError, ValueError):
+                pass
+
+
+def extend_formula_archive():
+    # Only top up an established archive, never start a bulk download on first launch.
+    snap = cache()
+    if not snap["indices"]:
+        return
+    dates = sorted(d for d in snap["indices"][0].get("sessions", []) if d < snap["asof"][:10])
+    with closing(lab.connect()) as db:
+        ready = {r[0] for r in db.execute("SELECT day FROM sessions WHERE n>0")}
+    if len(ready) < 37:
+        return
+    missing = [d for d in dates[-37:] if d not in ready]
+    if 1 <= len(missing) <= 3:
+        lab.start(dict(start=missing[0], end=missing[-1]))
 
 
 def update_concepts():
@@ -240,6 +264,53 @@ def history(code):
     except Exception:
         pass
     return old
+
+
+def formula_bars(code):
+    if not DETAIL_CODE.fullmatch(code) or code.startswith("920"):
+        raise ValueError("本地公式仅支持沪深 A 股")
+    path = DATA / f"raw-{code}.json"
+    bars = load(path, [])
+    snap = cache()
+    day = snap["asof"][:10]
+    if not bars or time.time() - path.stat().st_mtime > 900:
+        try:
+            fresh = quotes._daily(quotes._symbol(code), 250, adjust="")
+            if fresh:
+                bars = fresh
+                save(path, bars)
+        except quotes._ERRORS:
+            pass
+    # Prefer the same full-precision turnover used in market-wide rankings.
+    with closing(lab.connect()) as db:
+        archived = db.execute(
+            "SELECT day AS date,prev,open,high,low,close,volume,amount FROM prices "
+            "WHERE code=? AND day<? ORDER BY day DESC LIMIT 250",
+            (code, day),
+        )
+        by_date = {b["date"]: b for b in bars if not day or b["date"] <= day}
+        for r in archived:
+            b = dict(r)
+            if not code.startswith("68"):
+                b["volume"] /= 100
+            by_date[b["date"]] = b
+        bars = [by_date[d] for d in sorted(by_date)[-250:]]
+    current = next((s for s in snap["stocks"] if s["code"] == code and s.get("asof")), None)
+    if current and formulas.valid(formulas.live_bar(current)) and (not bars or day >= bars[-1]["date"]):
+        bars = [b for b in bars if b["date"] < day] + [formulas.live_bar(current)]
+    return bars[-250:]
+
+
+def formula_records(code):
+    imported = [r for r in store.all_rows() if r["code"] == code]
+    rows = formulas.series(code, formula_bars(code)) if not code.startswith("920") else []
+    merged = sorted(formulas.merge(rows, imported), key=lambda r: r["date"])
+    for i, row in enumerate(merged):
+        for n in (3, 5):
+            window = [r.get("dark") for r in merged[max(0, i + 1 - n) : i + 1]]
+            if len(window) == n and None not in window:
+                row[f"dark{n}"] = sum(window)
+    return merged
 
 
 def close_review(day="", force=False, snapshot=None):
@@ -361,6 +432,7 @@ def short_market(force=False):
 def dashboard(selected=None):
     snap = cache()
     rows = store.all_rows()
+    imported = len(rows)
     available = sorted({r["date"] for r in rows}, reverse=True)
     day = selected or snap["asof"][:10] or (available[0] if available else "")
     if selected and selected not in available:
@@ -370,6 +442,11 @@ def dashboard(selected=None):
         bars = history("sh000001")
         if bars:
             dates = sorted({r["date"] for r in bars if r["date"] <= day} | {day})
+    formula_days, coverage = [], 0
+    if day and not selected:
+        local, formula_days, coverage = formulas.market(snap, lab)
+        rows = formulas.merge(local, rows)
+        dates = sorted(set(dates + formula_days))
     universe = snap["stocks"]
     if day != snap["asof"][:10]:
         # Historical rows can use current names, never current prices or volumes.
@@ -385,7 +462,13 @@ def dashboard(selected=None):
         rules=engine.RULES,
         strategies=engine.STRATEGIES,
         trading=trading(),
-        imported=len(rows),
+        imported=imported,
+        formula=dict(
+            days=len(formula_days),
+            count=coverage,
+            gs=sum(s["gs"] is not None for s in stocks),
+            syncing=lab.job.get("running", False),
+        ),
         day=day,
         dates=available,
         provider="腾讯行情、巨潮资讯、东方财富",
@@ -396,6 +479,7 @@ def dashboard(selected=None):
                     r["date"] + " " + r["dark_time" if key == "dark" else "gs_time"]
                     for r in rows
                     if r.get(key) is not None
+                    and r.get("dark_source" if key == "dark" else "gs_source") != formulas.SOURCE
                 ),
                 default="",
             )
@@ -407,17 +491,26 @@ def dashboard(selected=None):
 def backtest(body):
     rows = store.all_rows()
     codes = sorted({r["code"] for r in rows})
-    if not codes:
-        raise ValueError("尚无历史指标，请先导入收盘数据")
+    local = body.get("local") is True
+    if local and (not body.get("code") or body["strategy"] in ("sector", "hidden_in", "hidden_out")):
+        raise ValueError("本地公式需要指定沪深股票，暂不支持明盘及板块共振")
     if body.get("code"):
         codes = [body["code"]]
         rows = [r for r in rows if r["code"] in codes]
+    if not local and not rows:
+        raise ValueError("尚无历史指标，请先导入收盘数据")
     if len(codes) > 80:
         raise ValueError("单次在线回测限 80 只股票，请指定股票代码")
     with futures.ThreadPoolExecutor(5) as executor:
-        bars = dict(zip(codes, executor.map(history, codes)))
+        bars = dict(zip(codes, executor.map(formula_bars if local else history, codes)))
     if not all(bars.values()):
         raise ValueError("部分股票日线不可用，未计算回测")
+    if local:
+        rows = formulas.series(codes[0], bars[codes[0]], extra=False)
+        if len(rows) < 2:
+            raise ValueError("缺少可用的历史日线")
+        if body["strategy"] in ("gs", "triple") and not any(r["gs"] is not None for r in rows):
+            raise ValueError("日线不足，无法计算 GS")
     days = int(body["days"])
     if (
         days not in [1, 3, 5, 10, 20]
@@ -436,7 +529,7 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(data, bytes):
             data = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
         self.send_response(status)
-        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Type", mime if mime.startswith("image/") else mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store" if "json" in mime else "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -472,6 +565,11 @@ class Handler(BaseHTTPRequestHandler):
                 action = body["action"]
                 if action == "sync":
                     return self.reply(lab.start(body))
+                if action == "formulaSync":
+                    end = now().date() - timedelta(days=1)
+                    return self.reply(
+                        lab.start({"start": (end - timedelta(days=69)).isoformat(), "end": end.isoformat()})
+                    )
                 if action == "stop":
                     lab.job["stop"] = True
                     return self.reply(lab.job.copy())
@@ -531,6 +629,11 @@ class Handler(BaseHTTPRequestHandler):
             )
         elif p == "/api/news":
             return self.reply(articles(parse_qs(route.query)["code"][0]))
+        elif p == "/api/formulas":
+            code = parse_qs(route.query).get("code", [""])[0]
+            if not DETAIL_CODE.fullmatch(code):
+                raise ValueError("股票代码无效")
+            return self.reply({"rows": formula_records(code)})
         elif p == "/api/indicators":
             code = parse_qs(route.query).get("code", [""])[0]
             return self.reply({"rows": [r for r in store.all_rows() if not code or r["code"] == code]})
@@ -558,6 +661,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(chart)
         elif p == "/guide":
             return self.reply((ROOT / "数据接入.md").read_bytes(), mime="text/plain")
+        elif p == "/signal.png":
+            return self.reply((ROOT / "web" / "signal.png").read_bytes(), mime="image/png")
         elif re.fullmatch(r"/[\w.-]+\.(js|html|css)", p) or p == "/":
             file = ROOT / "web" / (p[1:] or "index.html")
             if file.is_file():

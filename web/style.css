@@ -354,9 +354,8 @@ nav,
   gap: 9px;
   font-weight: 700;
 }
-.brand svg {
-  color: var(--accent);
-  stroke-width: 2.3;
+.brand img {
+  flex: none;
 }
 nav {
   height: 100%;
@@ -914,6 +913,31 @@ tbody tr:hover {
 .back {
   padding: 20px;
   margin-bottom: 16px;
+}
+.formula-bar,.formula-ranks,.formula-plots {
+  display:grid;
+  gap:14px;
+  margin:14px 0;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+.formula-bar,.formula-ranks {padding:14px 18px;align-items:center}
+.formula-bar {grid-template-columns:repeat(auto-fit,minmax(116px,1fr))}
+.formula-bar b,.formula-ranks b {display:block;margin-top:4px;font-variant-numeric:tabular-nums}
+.formula-ranks > div {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center}
+.formula-ranks button {display:block;font-size:13px;padding:0}
+.formula-ranks button:first-child {display:flex;gap:2px;color:var(--accent)}
+.formula-ranks button:first-child b {margin:0}
+.formula-ranks button:hover {color:var(--accent)}
+.formula-plots .cap {gap:12px}
+.radar-chart {height:190px}
+.stock-indicators .scroll {max-height:360px}
+@media(max-width:1000px) {
+  .formula-ranks,.formula-plots {grid-template-columns:1fr}
+}
+@media(max-width:580px) {
+  .formula-ranks {padding:12px 5px}
+  .formula-ranks button {font-size:11px}
+  .formula-ranks button:first-child svg {display:none}
 }
 .filters .line {
   gap: 8px;
@@ -1653,8 +1677,9 @@ code {
   nav button {
     font-size: 14px;
   }
-  .brand svg {
+  .brand img {
     width: 26px;
+    height: 26px;
   }
   .connect {
     font-size: 12px;

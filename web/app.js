@@ -56,12 +56,13 @@ const fields = {
   total: '主力净流入',
   gs: 'GS 信号',
   activity: '机构活跃度',
+  power: '资金威力值',
   streak: '连续流入',
   time: '指标时间',
 };
 const cols = (str) => str.split(' ').map((k) => [k, fields[k]]);
 const core = 'name price pct ';
-const overview = core + 'change amount turnover sector';
+const overview = core + 'change amount turnover sector dark activity gs';
 const boards = {
   all: '全部市场',
   sh: '沪市',
@@ -86,7 +87,7 @@ function listingOf(code) {
   };
 }
 const indicator = core + 'gs activity dark dark3 dark5 sector';
-const darkCols = core + 'dark dark3 dark5 ratio light total streak';
+const darkCols = core + 'dark dark3 dark5 ratio power streak light total';
 const axis = {
   axisLabel: { color: '#808b9b', fontSize: 11 },
   axisLine: { show: false },
@@ -418,8 +419,12 @@ const app = createApp({
     error: '',
     message: '',
     result: null,
-    test: { code: '', start: today().slice(0, 4) + '-01-01', end: today(), days: 5 },
-    details: cols('dark light total dark3 dark5 ratio gs activity streak'),
+    test: { local:true, code: '', start: today().slice(0, 4) + '-01-01', end: today(), days: 5 },
+    details: cols('dark dark3 dark5 power gs activity light total ratio'),
+    formulaRequest: 0,
+    formulaError: '',
+    formulaLabels: fields,
+    formulaSyncBusy: false,
   }),
   computed: {
     listedStocks() {
@@ -496,6 +501,43 @@ const app = createApp({
     },
     showSignals() {
       return this.chartMode === 'day' && this.records.length > 0;
+    },
+    signalNow() {
+      const row = this.records.find(r=>r.date===(this.selected||this.data.day));
+      return row ? {...this.stock,...row} : this.stock;
+    },
+    radarCharts() {
+      const rows = this.records.filter(r=>r.leader!=null).slice(-this.period);
+      if (!rows.length) return [];
+      return [
+        ['主力雷达','radar','leader','主力','retail','散户'],
+        ['主力趋势雷达','trend','bb','BB','cc','CC'],
+      ].map(([name,flag,key,label,key2,label2])=>{
+        const last=rows.at(-1);
+        const marks=rows.flatMap((r,i)=>r[flag] && r[key]!=null ? [{
+          coord:[i,r[key]], value:r[flag],symbol:'circle',symbolSize:6,
+          label:{show:rows.length<=60,position:'top',formatter:'{c}',color:darkTheme.value?'#f4ce7b':'#865300'},
+        }] : []);
+        const series = (field,title,color)=>({
+          name:title,type:'line',showSymbol:false,color,data:rows.map(r=>r[field]??null),
+        });
+        const line=series(key,label,darkTheme.value?'#6bb6ff':'#246fe5');
+        line.markPoint={data:marks};
+        if(key==='bb') line.markLine={silent:true,symbol:'none',label:{show:false},data:[0.5,3.2].map(yAxis=>({yAxis}))};
+        return {name,summary:`${label} ${num(last[key])} · ${label2} ${num(last[key2])} ${last[flag]||''}`,option:{
+          animation:false,grid:{left:48,right:24,top:34,bottom:30},
+          tooltip:{...tooltip,trigger:'axis',valueFormatter:v=>num(v)},
+          xAxis:{...axis,type:'category',data:rows.map(r=>r.date),axisLabel:{...axis.axisLabel,formatter:v=>v.slice(5),hideOverlap:true}},
+          yAxis:{...axis,type:'value',...(key==='bb'?{min:0,max:4}:{}),splitNumber:3,splitLine:{lineStyle:{color:darkTheme.value?'#35434d':'#e1e7ed'}}},
+          series:[line,series(key2,label2,darkTheme.value?'#ffc15b':'#bc7300')],
+        }};
+      });
+    },
+    formulaLeaders() {
+      if (this.tab || this.selected) return [];
+      return [['dark','暗盘流入',1],['activity','机构活跃度',2]].map(([key,label,tab])=>({
+        key,label,tab,items:this.data.stocks.filter(r=>r[key]>0).sort((a,b)=>b[key]-a[key]).slice(0,3)
+      }));
     },
     fiveChart() {
       const points = this.seriesBars.flatMap((d) => d.points.map((p) => ({ ...p, date: d.date })));
@@ -717,7 +759,7 @@ const app = createApp({
           : Object.values(this.data.strategies);
     },
     columns() {
-      if (this.tab === 4) return cols('name price pct amount main turnover floatCap totalCap sector pct5 pct10');
+      if (this.tab === 4) return cols('name price pct amount main turnover floatCap totalCap sector pct5 pct10 dark dark3 dark5 activity gs');
       return cols([overview, darkCols, indicator, indicator][this.tab]);
     },
     filtered() {
@@ -791,6 +833,13 @@ const app = createApp({
           (this.data.feeds.quotes?.status === '更新失败' ? '行情同步失败，请检查网络后重试' : '正在同步行情…')
         );
       if (!this.tab) return '暂无可用行情';
+      if (this.data.formula?.count) {
+        if (['hidden_in','hidden_out'].includes(this.strategy)&&this.tab===3)
+          return '该策略需导入明盘数据';
+        if (!this.data.formula.gs && ['G 信号','S 信号','三指标共振','GS启动'].includes(this.choice))
+          return '尚无可用 GS 历史窗口';
+        return '当前行情日暂无匹配记录';
+      }
       if (
         !this.data.imported ||
         (this.tab === 1 && !this.data.last.dark) ||
@@ -1087,12 +1136,12 @@ const app = createApp({
       if (k === 'pct' || k === 'ratio') return pct(x);
       if (k === 'turnover') return num(x, '%');
       if (k === 'change') return signed(x);
-      if (k === 'streak') return x + ' 日';
+      if (k === 'streak') return (x===5&&r.dark_source==='本地公式·待核验'?'≥':'') + x + ' 日';
       return typeof x === 'number' ? num(x) : x || '无';
     },
     color(r, k) {
       if (this.tab === 4 && ['main', 'pct5', 'pct10', 'turnover'].includes(k)) return tone(r[k]);
-      return ['change', 'pct', 'dark', 'light', 'dark3', 'dark5', 'total', 'ratio'].includes(k)
+      return ['change', 'pct', 'dark', 'light', 'dark3', 'dark5', 'total', 'ratio','power'].includes(k)
         ? tone(r[k])
         : k === 'price'
           ? tone(r.pct)
@@ -1419,19 +1468,40 @@ const app = createApp({
       this.busy = true;
       this.records = [];
       this.bars = [];
+      this.formulaError = '';
+      if (!this.isIndex) this.loadFormulas();
       try {
-        const [a, b] = await Promise.all([
-          api('history?code=' + code),
-          this.isIndex ? { rows: [] } : api('indicators?code=' + code).catch(() => ({ rows: [] })),
-        ]);
+        const a = await api('history?code=' + code);
         if (code === this.code) {
           this.bars = markRaw(a.bars.filter((b) => !this.selected || b.date <= this.selected));
-          this.records = markRaw(b.rows.filter((r) => !this.selected || r.date <= this.selected));
         }
       } catch (e) {
         this.toast(e.message);
       } finally {
         if (code === this.code) this.busy = false;
+      }
+    },
+    async syncFormulaHistory() {
+      if(!confirm('同步近 70 个自然日缺少的沪深盘后行情，首次约 130 MB。继续吗？')) return;
+      this.formulaSyncBusy=true;
+      try {
+        await api('lab',{action:'formulaSync'});
+        this.openView('archive');
+      } catch(e) {
+        this.toast(e.message);
+      } finally {
+        this.formulaSyncBusy=false;
+      }
+    },
+    async loadFormulas() {
+      const code=this.code, request=++this.formulaRequest;
+      try {
+        const data=await api('formulas?code='+code);
+        if (code!==this.code || request!==this.formulaRequest) return;
+        this.records=markRaw(data.rows.filter(r=>!this.selected||r.date<=this.selected));
+        this.formulaError='';
+      } catch (e) {
+        if(code===this.code && request===this.formulaRequest) this.formulaError='指标更新失败：'+e.message;
       }
     },
     monitor(next) {
@@ -1440,11 +1510,11 @@ const app = createApp({
           r = next.stocks.find((r) => r.code === code);
         if (!prev || !r) continue;
         const hits = [];
-        if (r.gs && r.gs !== prev.gs) hits.push(r.gs + ' 信号');
+        if (r.gs && prev.gs != null && r.gs !== prev.gs) hits.push(r.gs + ' 信号');
         if (r.dark > 0 && prev.dark < 0) hits.push('暗盘转正');
         if (prev.activity != null && prev.activity < 6 && r.activity >= 6) hits.push('活跃度上穿 6');
         if (hits.length) {
-          const t = `${r.name || code} · ${hits.join('、')} · ${r.date} ${r.time}`;
+          const t = `${r.name || code} · ${hits.join('、')} · ${r.date} ${r.time} · ${r.source||''}`;
           this.alerts = [t, ...this.alerts].slice(0, 100);
           this.toast(t);
         }
@@ -1466,6 +1536,7 @@ const app = createApp({
         if (day !== this.selected) return;
         if (!day && this.data.day === d.day) this.monitor(d);
         const firstSnapshot = !this.data.asof && d.asof;
+        if(this.code&&!this.isIndex&&!this.f10Open&&!day&&(force||this.data.asof!==d.asof)) this.loadFormulas();
         this.data = markRaw(d);
         if (firstSnapshot && this.shortView) this.loadPools();
         if (!d.asof && ['等待更新', '更新中'].includes(d.feeds.quotes.status)) {
@@ -1506,7 +1577,7 @@ const app = createApp({
       }
     },
     async run() {
-      if (!this.data.imported) {
+      if (!this.test.local && !this.data.imported) {
         this.toast('尚无历史指标，请先导入收盘数据');
         return;
       }
@@ -1521,7 +1592,7 @@ const app = createApp({
       }
     },
     download() {
-      const cols = [['code', '股票代码'], ...this.columns, ['concepts', '相关概念'], ['date', '日期']];
+      const cols = [['code', '股票代码'], ...this.columns, ['concepts', '相关概念'], ['date', '日期'],['dark_source','暗盘来源'],['gs_source','信号来源']];
       const csv = [
         cols.map((c) => c[1]).join(','),
         ...this.filtered.map((r) =>

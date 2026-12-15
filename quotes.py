@@ -159,22 +159,20 @@ def _quotes(symbols):
             )
             if item["price"] <= 0:
                 continue
-            if index and len(f) > 37:
+            if len(f) > 37:
                 parts = f[35].split("/")
                 item.update(
                     asof=stamp,
-                    previous=_number(f[4]),
-                    open=_number(f[5]),
-                    high=_number(f[33]),
-                    low=_number(f[34]),
-                    volume=_number(f[6]),
+                    previous=_number(f[4] or 0),
+                    open=_number(f[5] or 0),
+                    high=_number(f[33] or 0),
+                    low=_number(f[34] or 0),
+                    volume=_number(f[6] or 0),
                     amount=_number(parts[2]) if len(parts) > 2 and parts[2] else _number(f[37]) * 10000,
                 )
             if not index:
                 # Field 35 is price/lots/yuan; field 37 is rounded in 10,000 yuan.
-                parts = f[35].split("/")
-                amount = _number(parts[2]) if len(parts) > 2 and parts[2] else _number(f[37]) * 10000
-                item.update(amount=amount, turnover=_number(f[38]), sector=_SECTOR.get(f[2], "未分类"))
+                item.update(turnover=_number(f[38]), sector=_SECTOR.get(f[2], "未分类"))
                 for key, raw in zip(("floatCap", "totalCap"), f[44:46]):
                     try:
                         cap = _number(raw)
@@ -259,6 +257,11 @@ def _parse_bars(data, symbol, count, unit, adjust):
         date = datetime.strptime(row[0], "%Y-%m-%d").date().isoformat()
         op, close, high, low, volume = map(_number, row[1:6])
         bars[date] = dict(date=date, open=op, high=high, low=low, close=close, volume=volume)
+        if unit == "day" and not adjust and len(row) > 8 and row[8]:
+            try:
+                bars[date]["amount"] = _number(row[8]) * 10000
+            except (TypeError, ValueError):
+                pass
     return [bars[d] for d in sorted(bars)[-count:]]
 
 
@@ -463,7 +466,7 @@ def snapshot(previous_indices=()):
     with ThreadPoolExecutor(max_workers=9) as pool:
         market = pool.submit(_quotes, _INDICES)
         previous = {idx["code"]: idx for idx in previous_indices}
-        sessions = pool.submit(_daily, _INDICES[0], 20)
+        sessions = pool.submit(_daily, _INDICES[0], 65)
         flows = [pool.submit(_market_minutes, s) for s in ("sh000001", "sz399001", "bj899050")]
         initials = {}
         quotes = market.result()

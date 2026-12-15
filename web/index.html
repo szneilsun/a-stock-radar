@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>资金雷达 · A股研究台</title>
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2232%22%20height%3D%2232%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23148879%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M19.07%204.93A10%2010%200%200%200%206.99%203.34%22%2F%3E%3Cpath%20d%3D%22M4%206h.01%22%2F%3E%3Cpath%20d%3D%22M2.29%209.62A10%2010%200%201%200%2021.31%208.35%22%2F%3E%3Cpath%20d%3D%22M16.24%207.76A6%206%200%201%200%208.23%2016.67%22%2F%3E%3Cpath%20d%3D%22M12%2018h.01%22%2F%3E%3Cpath%20d%3D%22M17.99%2011.66A6%206%200%200%201%2015.77%2016.67%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%222%22%2F%3E%3Cpath%20d%3D%22m13.41%2010.59%205.66-5.66%22%2F%3E%3C%2Fsvg%3E" />
+    <link rel="icon" type="image/png" href="/signal.png" />
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/funds.css" />
     <link rel="stylesheet" href="/pulse.css" />
@@ -22,7 +22,7 @@
     <div id="app" v-cloak @click="conceptOpen=false">
       <header>
         <div class="wrap bar">
-          <button class="brand" @click="go(0)"><i-c n="Radar" :s="32"></i-c>资金雷达</button>
+          <button class="brand" @click="go(0)"><img src="/signal.png" width="32" height="32" alt="">资金雷达</button>
           <nav ref="topNav">
             <button v-for="i in [0,4,1,2,3,5,6,7]" :key="i" :class="{active:!reading&&i===tab}" @click="i>=5?openView(['lab','funds','recap'][i-5]):go(i)">
               <i-c :n="tabs[i][1]"></i-c>{{tabs[i][0]}}
@@ -228,6 +228,14 @@
             </section>
           </div>
         </template>
+        <section class="formula-ranks" v-if="!tab&&!boardPage&&data.formula?.count">
+          <div v-for="rank in formulaLeaders" :key="rank.key">
+            <button @click="go(rank.tab)"><b>{{rank.label}}</b><i-c n="ChevronRight" :s="14"></i-c></button>
+            <button v-for="r in rank.items" @click="detail(r.code)" :title="r.source">
+              {{r.name}}<b class="up">{{format(r,rank.key)}}</b>
+            </button>
+          </div>
+        </section>
         <section class="filters" v-if="[1,2,3].includes(tab)">
           <div class="line flex">
             <button v-for="(filter,i) in options" :class="{chosen:filter===choice}" @click="setChoice(filter)">
@@ -245,6 +253,12 @@
             </select>
           </div>
           <p v-if="selected">历史快照不混用最新股价。依赖涨跌幅和成交额的条件仅在当前行情日或历史回测中计算。</p>
+          <div v-else-if="data.formula" class="rule">
+            本地公式 · 待核验 · 导入优先　沪深 {{data.formula.count}} 只 · GS 可计算 {{data.formula.gs}} 只
+            <button @click="openView('archive')">{{data.formula.syncing?'同步中':'历史库'}} · 连续 {{data.formula.days}} 日 <i-c n="ChevronRight" :s="14"></i-c></button>
+            <span v-if="data.formula.days<37">全市场 GS 需至少 37 个连续历史交易日</span>
+            <button v-if="!data.formula.syncing&&data.formula.days<37" :disabled="formulaSyncBusy" @click="syncFormulaHistory"><i-c n="Download" :s="14"></i-c>补齐公式历史</button>
+          </div>
           <div v-if="tab===3" class="rule">
             {{data.rules[strategy]}} <button @click="openView('signals')">信号统计 <i-c n="ChevronRight"></i-c></button>
           </div>
@@ -257,6 +271,10 @@
         <section v-else-if="tab===5" class="back">
           <h2>回测设置</h2>
           <form class="line flex" @submit.prevent="run">
+            <label>指标来源<select v-model="test.local" @change="result=null">
+              <option :value="true">本地公式 · 待核验</option>
+              <option :value="false">导入指标</option>
+            </select></label>
             <label
               >信号策略<select v-model="strategy">
                 <option v-for="(name,id) in data.strategies" :value="id">{{name}}</option>
@@ -266,7 +284,7 @@
               >股票代码<input
                 v-model.trim="test.code"
                 pattern="[036][0-9]{5}"
-                placeholder="全部已导入股票"
+                :required="test.local" :placeholder="test.local?'沪深六位代码':'全部已导入股票'"
                 maxlength="6"
             /></label>
             <label>开始日期<input required type="date" v-model="test.start" /></label
@@ -279,7 +297,7 @@
             <button class="primary" :disabled="running"><i-c n="Play"></i-c>{{running?'计算中':'运行回测'}}</button>
           </form>
           <p>
-            {{data.rules[strategy]}}。收盘确认信号，次日开盘买入，持有期末收盘卖出。仅统计独立信号，不计费用及滑点，非组合收益。
+            {{data.rules[strategy]}}。收盘确认信号，次日开盘买入，持有期末收盘卖出。仅统计独立信号，不计费用及滑点，非组合收益。{{test.local?'本地公式使用最近 250 根不复权日线，除权可能影响收益。':''}}
           </p>
           <div v-if="result" class="results">
             <div>有效样本<strong>{{result.count}}</strong></div>
@@ -308,7 +326,7 @@
           </div>
           <empty
             v-else
-            :text="result?'所选区间无可验证的交易样本':data.imported?'等待运行回测':'暂无收盘指标'"
+            :text="result?'所选区间无可验证的交易样本':test.local||data.imported?'等待运行回测':'暂无收盘指标'"
             @data="panel='data'"
           ></empty>
         </section>
@@ -320,6 +338,7 @@
             <h2 v-else>{{['个股行情','暗盘排行','决策信号','入选股票'][tab]}}</h2>
             <small :title="!tab?'沪深北 A 股，含无成交股票；数量随列表筛选变化':''">{{tab===4&&watchMode==='topics'?watchTopics.length+' 个':filtered.length+' 只'}}</small>
             <small v-if="!tab" class="list-scope">{{boards[board]}} · 含无成交股票</small>
+            <small v-if="(!tab||tab===4)&&data.formula?.count">本地公式 · 待核验</small>
             <div class="push"></div>
             <template v-if="tab!==4||watchMode==='stocks'">
             <select v-if="!tab||tab===4" class="board-select" aria-label="交易所及上市板块" :value="board" @change="changeBoard($event.target.value)">
@@ -396,7 +415,8 @@
                       <i-c n="Star" :class="{gold:watch.includes(r.code)}"></i-c>
                     </button>
                   </td>
-                  <td v-for="[key] in columns" :class="[color(r,key),{left:key==='name'}]">
+                  <td v-for="[key] in columns" :class="[color(r,key),{left:key==='name'}]"
+                    :title="['gs','activity'].includes(key)?r.gs_source:['dark','dark3','dark5'].includes(key)?r.dark_source:undefined">
                     <template v-if="key==='name'"><a :href="'#/stock/'+r.code" @click.prevent.stop="detail(r.code)"><b>{{r.name||r.code}}</b></a><small>{{r.code}}</small>
                       <button v-if="tab===4&&!r.code.startsWith('920')" class="watch-star" @click.stop="toggle(r.code)" :title="watch.includes(r.code)?'移出自选':'加入自选'">
                         <i-c n="Star" :s="14" :class="{gold:watch.includes(r.code)}"></i-c>
@@ -479,6 +499,7 @@
             </div>
             <div class="inner" v-if="panel==='data'">
               <h3>数据源状态</h3>
+              <p v-if="data.formula">本地公式 · 待核验　沪深 {{data.formula.count}} 只。使用日线量价计算，非真实隐藏订单。GS 暂按上穿 G、下穿 S。</p>
               <div class="feed" v-for="(label,key) in {quotes:'普通行情',dark:'暗盘资金',gs:'决策先锋'}">
                 <div class="line">
                   <b>{{label}}</b>
@@ -492,7 +513,7 @@
               </div>
               <p>
                 已存 {{data.imported}} 条股票日记录。交易时段每 15
-                秒同步已配置的来源。未接入的专有指标保持空缺，不从普通行情推算。
+                秒同步已配置的来源。导入组优先，未导入组可展示本地公式。明盘不推算。
               </p>
               <h3>手动接入</h3>
               <p>导入已授权的 JSON 指标文件。同一股票同日按来源组保留最新快照。</p>
@@ -559,6 +580,13 @@
                 <button v-if="stockConcepts.length>6" class="more-tags" @click="moreTags=!moreTags">{{moreTags?'收起':'+'+(stockConcepts.length-6)}}</button>
               </div>
         </section>
+        <section v-if="!isIndex&&!code.startsWith('920')" class="formula-bar">
+          <small>{{formulaError||'本地公式 · 待核验'}}<br>{{selected||data.day}} · 不复权</small>
+          <div v-for="k in ['dark','dark3','dark5','activity','gs','power']" :key="k">
+            <small>{{formulaLabels[k]}}</small><b :class="color(signalNow,k)">{{format(signalNow,k)}}</b>
+          </div>
+          <div><small>机构标记</small><b>{{signalNow.monster?'妖':signalNow.monster===false?'无':'—'}}</b></div>
+        </section>
         <div class="charts-row single">
           <section class="price-chart">
             <div class="chart-tabs">
@@ -606,6 +634,12 @@
               </div>
           </section>
         </div>
+        <div class="formula-plots" v-if="!isIndex&&radarCharts.length">
+          <section v-for="plot in radarCharts" :key="plot.name">
+            <div class="cap line flex"><h2>{{plot.name}}</h2><small>{{plot.summary}}</small></div>
+            <chart :option="plot.option" class="radar-chart"></chart>
+          </section>
+        </div>
         <stock-funds v-if="!isIndex&&!selected&&!code.startsWith('920')" :key="code" :code="code" :auto="auto"></stock-funds>
         <chip-panel v-if="!isIndex&&bars.length" :bars="bars" :code="code"></chip-panel>
         <div class="research-row">
@@ -627,19 +661,19 @@
               <div class="cap line"><h2>暗盘与决策先锋</h2><div class="push"></div><small>{{selected||data.day}}</small></div>
               <div class="stats" v-if="records.length">
                 <div v-for="[key,title] in details">
-                  <small>{{title}}</small><b :class="color(stock,key)">{{format(stock,key)}}</b>
+                  <small>{{title}}</small><b :class="color(signalNow,key)">{{format(signalNow,key)}}</b>
                 </div>
               </div>
               <p v-if="records.length">
-                资金：{{stock.dark_source||'未接入'}} {{stock.dark_time}} · 信号：{{stock.gs_source||'未接入'}}
-                {{stock.gs_time}}
+                资金：{{signalNow.dark_source||'未接入'}} {{signalNow.dark_time}} · 信号：{{signalNow.gs_source||'未接入'}}
+                {{signalNow.gs_time}}。GS 暂按上穿 G、下穿 S；趋势雷达缺少专用资金字段，不生成「下」。
               </p>
               <h3 v-if="records.length">历史指标</h3>
               <div class="scroll" v-if="records.length">
                 <table>
                   <thead>
                     <tr>
-                      <th v-for="n in ['日期','暗盘','明盘','GS','活跃度','来源']">{{n}}</th>
+                      <th v-for="n in ['日期','暗盘','明盘','GS','活跃度','主力雷达','趋势雷达','来源']">{{n}}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -648,7 +682,9 @@
                       <td :class="tone(r.dark)">{{money(r.dark)}}</td>
                       <td>{{money(r.light)}}</td>
                       <td>{{r.gs??'—'}}</td>
-                      <td>{{num(r.activity)}}</td>
+                      <td>{{num(r.activity)}}{{r.monster?' 妖':''}}</td>
+                      <td>{{r.radar||'—'}}</td>
+                      <td>{{r.trend||'—'}}</td>
                       <td>{{r.source}}</td>
                     </tr>
                   </tbody>

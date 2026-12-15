@@ -8,6 +8,7 @@ from contextlib import closing
 from decimal import ROUND_HALF_UP, Decimal
 
 import engine
+import formulas
 
 
 def setting(p, key, default, minimum, maximum):
@@ -161,7 +162,34 @@ def run(archive, p, signals):
         if len(days) < 2:
             raise ValueError("至少需要两个已入库交易日")
         selected = {}
-        if strategy in engine.STRATEGIES:
+        if strategy in engine.STRATEGIES and p.get("local") is True:
+            if not scope or len(scope) > 80 or strategy in ("hidden_in", "hidden_out", "sector"):
+                raise ValueError("本地公式需要 1 至 80 只沪深股票，暂不支持明盘及板块共振")
+            dates = [r["day"] for r in days]
+            warm = []
+            for r in db.execute(
+                "SELECT day,n FROM sessions WHERE day<? ORDER BY day DESC LIMIT 45", (dates[0],)
+            ):
+                if not r["n"]:
+                    break
+                warm.append(r["day"])
+            calendar = warm[::-1] + dates
+            bars, local = {}, []
+            for r in db.execute(
+                "SELECT *,day AS date FROM prices WHERE day BETWEEN ? AND ? AND code IN ("
+                + ",".join("?" for _ in scope)
+                + ") ORDER BY day",
+                (calendar[0], calendar[-1], *scope),
+            ):
+                bars.setdefault(r["code"], {})[r["date"]] = dict(r)
+            for code, history in bars.items():
+                local.extend(formulas.series(code, list(history.values()), extra=False))
+            if not local or (strategy in ("gs", "triple") and not any(r["gs"] is not None for r in local)):
+                raise ValueError("历史行情不足，请先补齐公式历史")
+            for i, s in engine._features(local, calendar, bars=bars):
+                if i >= len(warm) and strategy in s["pools"]:
+                    selected.setdefault(i - len(warm), set()).add(s["code"])
+        elif strategy in engine.STRATEGIES:
             # Only hydrate prices for imported indicator dates and their prior session.
             dates = [r["day"] for r in days]
             bars = {}
