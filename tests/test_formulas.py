@@ -22,13 +22,24 @@ def bar(i, close=10):
 class LocalSignals(unittest.TestCase):
     def test_cash_and_activity(self):
         b = dict(open=61.4, high=63.88, low=61.06, close=62.70, amount=309069687)
-        self.assertAlmostEqual(formulas.point(b, 61.66)["dark"], 25722829.263764493)
-        self.assertAlmostEqual(formulas.point(bar(0, 9), 10)["dark"], -120000 / 23)
-        self.assertAlmostEqual(formulas.point(bar(0), 10)["dark"], 20000)
+        self.assertAlmostEqual(formulas.hxf_dark(b), 25722829.263764493)
+        self.assertAlmostEqual(formulas.hxf_dark(bar(0, 9)), -120000 / 23)
+        self.assertAlmostEqual(formulas.hxf_dark(bar(0)), 20000)
+        self.assertAlmostEqual(formulas.point(bar(0, 9), 10)["dark"], -120000 * 1.3 / 22.7)
+        self.assertEqual(formulas.point(bar(0), 10)["dark"], 0)
         self.assertAlmostEqual(formulas.point(bar(0), 10)["activity"], 54)
         self.assertIsNone(formulas.point(dict(bar(0), high=10, low=10), 10)["dark"])
         self.assertIsNone(formulas.point(dict(bar(0), amount=None), 10)["dark"])
         self.assertIsNone(formulas.point(bar(0), None)["activity"])
+
+    def test_estimate_symmetry_and_damping(self):
+        up = dict(bar(0, 11), amount=2_500_000_000)
+        base = formulas.estimate_dark(up, 10)
+        self.assertAlmostEqual(formulas.estimate_dark(dict(up, close=9), 10), -base)
+        self.assertAlmostEqual(formulas.estimate_dark(dict(up, amount=4*up["amount"]), 10), 2*base)
+        self.assertAlmostEqual(formulas.estimate_dark(up, None), base)
+        self.assertLess(formulas.estimate_dark(bar(0, 10.01), 10), formulas.hxf_dark(bar(0, 10.01)))
+        self.assertIsNone(formulas.estimate_dark(dict(up, high=10), 10))
 
     def test_gs_and_no_future_values(self):
         bars = [bar(i) for i in range(50)] + [dict(bar(50, 12), high=12.2)]
@@ -53,12 +64,13 @@ class LocalSignals(unittest.TestCase):
         self.assertEqual(row["light"], 10)
         self.assertEqual(row["activity"], 54)
         self.assertEqual(row["gs_source"], formulas.SOURCE)
-        self.assertEqual(local[0]["dark"], 20000)
+        self.assertEqual(local[0]["dark"], 0)
 
     def test_rolling_and_gap(self):
-        rows = formulas.series("688333", [bar(i) for i in range(5)])
+        rows = formulas.series("688333", [bar(i, 11) for i in range(5)])
         calendar = [r["date"] for r in rows]
         item = engine.screen(rows, [], calendar)[0]
-        self.assertEqual((item["dark3"], item["dark5"]), (60000, 100000))
+        self.assertAlmostEqual(item["dark3"], 3 * 120000 * 1.3 / 22.7)
+        self.assertAlmostEqual(item["dark5"], 5 * 120000 * 1.3 / 22.7)
         self.assertIsNone(engine.screen(rows[1:], [], calendar)[0]["dark5"])
         self.assertIsNone(engine.screen(rows[:2] + rows[3:], [], calendar)[0]["dark3"])

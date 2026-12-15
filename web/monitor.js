@@ -37,16 +37,20 @@ const monitorDesk = {
     comparisons() {
       return (this.report?.records || []).filter(({reference: r}) =>
         r[this.metric] != null && (!this.day || r.date === this.day) && r.code.includes(this.filter)
-      ).map(({reference: r, local}) => {
+      ).map(({reference: r, local, baseline}) => {
         const a = r[this.metric], b = local[this.metric];
-        return { r, a, b, diff: Number.isFinite(b) ? b - a : null };
+        return { r, a, b, original: baseline?.[this.metric], diff: Number.isFinite(b) ? b - a : null };
       });
     },
     stats() {
       const matched = this.comparisons.filter(s => s.diff != null);
       const count = matched.length;
       const same = matched.filter(s => Math.sign(s.a) === Math.sign(s.b)).length;
+      const comparable = matched.filter(s => Number.isFinite(s.original));
+      const baseline = comparable.reduce((v,s) => v + Math.abs(s.original - s.a), 0);
+      const current = comparable.reduce((v,s) => v + Math.abs(s.diff), 0);
       return { count, same: count ? num(same * 100 / count, '%') : '—',
+        reduction: baseline ? num((baseline - current) * 100 / baseline, '%') : null,
         mae: count ? num(matched.reduce((v, s) => v + Math.abs(s.diff), 0) / count) : '—' };
     },
   },
@@ -219,12 +223,13 @@ const monitorDesk = {
           <span>{{report.formula}} · 待核验</span><b>已匹配 {{stats.count}} / {{comparisons.length}}</b>
           <span>平均绝对误差 {{stats.mae}}{{metric.startsWith('dark')?' 元':''}}</span>
           <span v-if="metric.startsWith('dark')">方向一致率 {{stats.same}}</span>
+          <span v-if="stats.reduction!=null">较 HXF 误差降幅 {{stats.reduction}}</span>
         </div>
         <div class="monitor-scroll" v-if="comparisons.length">
-          <table><thead><tr><th class="left">代码</th><th>参考时间</th><th>参考值</th><th>本地计算</th><th>差值（本地 − 参考）</th><th>操作</th></tr></thead>
+          <table><thead><tr><th class="left">代码</th><th>参考时间</th><th>参考值</th><th v-if="metric.startsWith('dark')">原 HXF</th><th>本地计算</th><th>差值（本地 − 参考）</th><th>操作</th></tr></thead>
           <tbody><tr v-for="s in comparisons" :key="s.r.date+s.r.time+s.r.code">
             <td class="left"><button @click="$emit('stock',s.r.code)">{{s.r.code}}</button></td>
-            <td>{{s.r.date}} {{s.r.time}}</td><td>{{num(s.a)}}</td><td>{{num(s.b)}}</td>
+            <td>{{s.r.date}} {{s.r.time}}</td><td>{{num(s.a)}}</td><td v-if="metric.startsWith('dark')">{{num(s.original)}}</td><td>{{num(s.b)}}</td>
             <td>{{s.diff==null?'缺同一时点行情或历史数据':num(s.diff)}}</td>
             <td><button title="删除该时点样本" aria-label="删除该时点样本" :disabled="sampleBusy" @click="remove(s.r)"><i-c n="X"></i-c></button></td>
           </tr></tbody></table>

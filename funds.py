@@ -227,8 +227,28 @@ def _sina(kind):
     )
 
 
+def _watch(codes):
+    if not 1 <= len(codes) <= 50 or not all(re.fullmatch(_CODE, c) for c in codes):
+        raise ValueError("无效自选代码")
+    secids = ",".join(f"{int(c.startswith('6'))}.{c}" for c in codes)
+    try:
+        data = _east("ulist.np", secids=secids, fields="f12,f62,f124", fltt=2)
+        rows = data["diff"]
+        items = []
+        for row in rows.values() if isinstance(rows, dict) else rows:
+            stamp, main = _num(row.get("f124")), _num(row.get("f62"))
+            if row.get("f12") in codes and stamp and stamp > 0 and main is not None:
+                at = datetime.fromtimestamp(stamp, _CN).strftime("%Y-%m-%d %H:%M:%S")
+                items.append(dict(code=row["f12"], time=at, main=main))
+    except _ERRORS:
+        items = []
+    return dict(items=items, source="东方财富")
+
+
 def query(params, data_dir, ttl):
     kind = params.get("kind", "stocks")
+    if kind == "watch":
+        return _watch(params.get("codes", "").split(","))
     code = "" if kind in _MARKETS else params.get("code", "")
     if kind not in _MARKETS and (
         kind not in ("minute", "history", "book", "ticks") or not re.fullmatch(_CODE, code)

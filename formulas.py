@@ -4,7 +4,7 @@ from collections import defaultdict
 from copy import copy
 from contextlib import closing
 from functools import lru_cache
-from math import isfinite
+from math import isfinite, sqrt
 import sqlite3
 
 SOURCE = "本地公式·待核验"
@@ -20,16 +20,42 @@ def valid(b):
     )
 
 
+def hxf_dark(b):
+    """Original HXF, retained only as a calibration baseline."""
+    amount = b.get("amount")
+    span = b["high"] - b["low"]
+    body = b["close"] - b["open"]
+    if not positive(amount) or span <= 0:
+        return None
+    return amount * body / (6 * span - abs(body)) if body else amount / 6
+
+
+def estimate_dark(b, prev):
+    """Daily price-pressure proxy, not observed order flow."""
+    amount = b.get("amount")
+    if not positive(amount) or not valid(b):
+        return None
+    o, h, low, c = (b[k] for k in ("open", "high", "low", "close"))
+    span = h - low
+    if not span:
+        return None
+    base = prev if positive(prev) else o
+    move = max(-span, min(span, c - base))
+    # Keep the candle body dominant and cap the overnight gap at one range.
+    pressure = (6 * (c - o) + 3 * ((c - low) - (h - c)) + move) / 10
+    # Attenuate weak moves and grow sublinearly above CNY 2.5bn turnover.
+    strength = min(1, abs(pressure) / (0.015 * base))
+    effective = amount if amount <= 2_500_000_000 else sqrt(amount * 2_500_000_000)
+    return effective * strength * pressure / (6 * span - abs(pressure))
+
+
 def point(b, prev):
     o, h, low, c = (b[k] for k in ("open", "high", "low", "close"))
     amount = b.get("amount")
-    dark = power = activity = None
-    if positive(amount):
-        # The doji branch in the supplied formula is A/1.5 - A/2, not zero.
-        if h > low:
-            dark = amount * (c - o) / (6 * (h - low) - abs(c - o)) if c != o else amount / 6
-        if positive(prev):
-            power = ((c - o) + (c - prev)) * 999999995904 / amount / 100
+    dark = estimate_dark(b, prev)
+    power = activity = None
+    if positive(amount) and positive(prev):
+        power = ((c - o) + (c - prev)) * 999999995904 / amount / 100
     if positive(prev):
         up = (h - max(c, o)) / max(c, o) * 100
         down = (min(o, c) - low) / low * 100

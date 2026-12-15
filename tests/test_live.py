@@ -182,6 +182,14 @@ class Monitoring(unittest.TestCase):
 
 
 class Calibration(unittest.TestCase):
+    def test_original_and_estimated_dark_are_separate(self):
+        rows = [self.sample.copy()]
+        self.snap["stocks"][0].update(price=10, low=8)
+        calibration.capture(rows, self.snap)
+        entry = calibration.report(rows, self.db, self.snap)["records"][0]
+        self.assertEqual(entry["local"]["dark"], 0)
+        self.assertAlmostEqual(entry["baseline"]["dark"], 1700 / 6)
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
