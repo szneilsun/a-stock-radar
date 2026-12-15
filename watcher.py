@@ -21,7 +21,7 @@ RULES = {
 }
 LIMITS = {"move": (0.1, 30), "multiple": (1.1, 50), "peers": (2, 100),
           "strong": (0.1, 100), "bull": (0.1, 100), "cooldown": (1, 1440)}
-DEFAULT = dict(enabled=False, scope="watch", codes=[], desktop=False, sound=False, local=False,
+DEFAULT = dict(enabled=True, scope="all", codes=[], desktop=False, sound=False, local=False,
                move=3, multiple=3, peers=3, strong=3, bull=6, cooldown=15,
                rules=["rise", "fall", "dark", "strong", "bull", "gs", "divergence"])
 
@@ -131,7 +131,11 @@ class Watcher:
             config = validate(raw)
             if config != self.config:
                 self.persist(dict(config=config, events=self.events))
+                # Editing favorites does not change the universe of an all-market scan.
+                keep_scan = config["scope"] == "all" and config == dict(self.config, codes=config["codes"])
                 self.config = config
+                if keep_scan:
+                    return self.config
                 self.previous.clear()
                 self.samples.clear()
                 self.size = 0

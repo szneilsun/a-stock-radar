@@ -15,7 +15,9 @@ const monitorDesk = {
     status() {
       if (!this.state) return '连接中';
       if (!this.state.config.enabled) return '后台未开启';
-      if (!this.market.trading) return '等待开盘';
+      if (this.state.config.scope === 'watch' && !this.state.config.codes.length) return '自选股为空';
+      if (this.market.trading == null) return '等待行情';
+      if (!this.market.trading) return '后台待机 · ' + (this.market.calendar?.phase || '等待开盘');
       if (this.market.delay > 60 || this.market.lastCheck?.reason) return '行情异常';
       return this.state.size ? `监测中 · ${this.state.size} 只` : '等待有效行情';
     },

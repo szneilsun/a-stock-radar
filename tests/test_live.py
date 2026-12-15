@@ -84,7 +84,7 @@ class Monitoring(unittest.TestCase):
     def setUp(self):
         self.persist = Mock()
         self.w = watcher.Watcher(None, {}, self.persist)
-        self.w.settings(dict(enabled=True, codes=["688347"], rules=list(watcher.RULES)))
+        self.w.settings(dict(enabled=True, scope="watch", codes=["688347"], rules=list(watcher.RULES)))
 
     def tick(self, seconds, **fields):
         dt = NOW + timedelta(seconds=seconds)
@@ -94,6 +94,39 @@ class Monitoring(unittest.TestCase):
                    gs_time=stamp[11:], gs="", activity=2, volumeMultiple=1)
         row.update(fields)
         self.w.scan(dict(asof=stamp, indices=[{}], stocks=[row]), dt)
+
+    def test_default_all_market_without_browser_and_restart(self):
+        self.w = watcher.Watcher(None, {}, self.persist)
+        cfg = self.w.config
+        self.assertTrue(cfg["enabled"])
+        self.assertEqual(cfg["scope"], "all")
+        self.assertFalse(cfg["desktop"] or cfg["sound"] or cfg["local"])
+        self.tick(0)
+        self.assertEqual(self.w.size, 1)
+        self.w.settings({"watchlist": ["600519"]})
+        self.tick(300, price=104)
+        self.assertEqual(self.w.events[0]["rule"], "rise")
+        saved = self.persist.call_args.args[0]
+        self.w = watcher.Watcher(None, saved, self.persist)
+        self.assertEqual(self.w.events, saved["events"])
+        self.assertEqual(self.w.config["scope"], "all")
+        self.tick(7200)  # Shanghai lunch break
+        self.assertFalse(self.w.at)
+        self.tick(10800)
+        self.assertEqual(self.w.size, 1)
+
+    def test_saved_watch_only_and_manual_off_survive_restart(self):
+        self.w = watcher.Watcher(None, self.persist.call_args.args[0], self.persist)
+        self.tick(0, code="600519")
+        self.assertEqual(self.w.size, 0)
+        self.tick(5)
+        self.assertEqual(self.w.size, 1)
+        self.w.settings(dict(self.w.config, enabled=False))
+        self.w = watcher.Watcher(None, self.persist.call_args.args[0], self.persist)
+        self.tick(10)
+        self.assertFalse(self.w.config["enabled"])
+        self.assertEqual(self.w.config["scope"], "watch")
+        self.assertFalse(self.w.at)
 
     def test_crossing_and_cooldown(self):
         self.tick(0)
