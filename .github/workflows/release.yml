@@ -25,13 +25,16 @@ jobs:
       - run: node tests/test-index-spark.cjs
       - name: Build standalone EXE
         run: |
-          python -m pip install pyinstaller==6.16.0
+          python -m pip install pyinstaller==6.16.0 pystray==0.19.5 Pillow==11.3.0
           if ($LASTEXITCODE) { exit 1 }
           $version = (Get-Content VERSION -Raw).Trim()
           $name = "AStockRadar-$version-windows-x64"
-          python -m PyInstaller --onefile --console --name $name --icon assets/Radar.ico `
+          python -m PyInstaller --onefile --windowed --name $name --icon assets/Radar.ico `
+            --hidden-import pystray._win32 --add-data "assets/Radar.ico:." `
             --add-data "web:web" --add-data "VERSION:." --add-data "数据接入.md:." `
             --add-data "*-LICENSE:." --add-data "ECharts-NOTICE:." server.py
+          if ($LASTEXITCODE) { exit 1 }
+          python -c "import pefile; assert pefile.PE('dist/$name.exe',fast_load=True).OPTIONAL_HEADER.Subsystem == 2"
           if ($LASTEXITCODE) { exit 1 }
           "EXE=$name.exe" >> $env:GITHUB_ENV
       - name: Verify packaged app in a clean directory
@@ -111,7 +114,13 @@ jobs:
           mkdir "$stage" "$mount" "$RUNNER_TEMP/独立测试"
           ditto dist/AStockRadar.app "$stage/AStockRadar.app"
           ln -s /Applications "$stage/Applications"
-          hdiutil create -volname "资金雷达 $(cat VERSION)" -srcfolder "$stage" -fs HFS+ -format UDZO "$name"
+          for attempt in 1 2 3; do
+            if hdiutil create -ov -volname "资金雷达 $(cat VERSION)" -srcfolder "$stage" -fs HFS+ -format UDZO "$name"; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep $((attempt * 5))
+          done
           hdiutil verify "$name"
           hdiutil attach "$name" -readonly -nobrowse -mountpoint "$mount"
           trap 'hdiutil detach "$mount"' EXIT

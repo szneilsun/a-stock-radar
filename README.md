@@ -4,7 +4,7 @@
 
 ## 快速启动
 
-Windows 10/11 x64：从 [Releases](https://github.com/szneilsun/a-stock-radar/releases) 下载 Windows EXE，双击后保留控制台窗口，浏览器会自动打开。无需安装 Python。数据目录为 `%LOCALAPPDATA%\AStockRadar`，可通过 `RADAR_DATA` 覆盖。
+Windows 10/11 x64：从 [Releases](https://github.com/szneilsun/a-stock-radar/releases) 下载 Windows EXE，双击自动打开浏览器，无需命令行或 Python。关闭网页后服务仍在运行。右键任务栏通知区域的雷达图标，选择「打开资金雷达」或「停止服务并退出」。数据目录为 `%LOCALAPPDATA%\AStockRadar`，可通过 `RADAR_DATA` 覆盖。
 
 ### 从源码启动
 

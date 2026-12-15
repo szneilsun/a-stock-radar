@@ -31,6 +31,11 @@ PACKAGED = getattr(sys, "frozen", False)
 DEFAULT_DATA = ROOT / ".local"
 if PACKAGED and sys.platform == "win32":
     DEFAULT_DATA = Path(os.environ["LOCALAPPDATA"]) / "AStockRadar"
+    # Windowed PyInstaller apps have no console; HTTPServer writes to stderr.
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    if sys.stdout is None:
+        sys.stdout = sys.stderr
 elif PACKAGED and sys.platform == "darwin":
     import certifi
 
@@ -581,6 +586,57 @@ class Handler(BaseHTTPRequestHandler):
 class RadarServer(ThreadingHTTPServer):
     # A page reload can overlap chart, quote and four independent F10 requests.
     request_queue_size = 64
+    allow_reuse_address = sys.platform != "win32"
+
+
+def windows_tray(server, url):
+    import webbrowser
+
+    import pystray
+    from PIL import Image
+
+    def open_page(icon, item):
+        webbrowser.open(url)
+
+    def quit_app(icon, item):
+        icon.stop()
+
+    def ready(icon):
+        icon.visible = True
+        if "--no-browser" not in sys.argv:
+            webbrowser.open(url)
+
+    menu = pystray.Menu(
+        pystray.MenuItem("打开资金雷达", open_page, default=True),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("停止服务并退出", quit_app),
+    )
+    with Image.open(ROOT / "Radar.ico") as image:
+        tray = pystray.Icon("AStockRadar", image.copy(), f"资金雷达 v{VERSION}", menu)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            tray.run(setup=ready)
+        finally:
+            server.shutdown()
+
+
+def windows_existing(port):
+    import ctypes
+    import webbrowser
+    from urllib.request import urlopen
+
+    url = f"http://127.0.0.1:{port}"
+    try:
+        with urlopen(url + "/api/version", timeout=2) as response:
+            info = json.load(response)
+        if info == {"name": "radar", "version": VERSION}:
+            webbrowser.open(url)
+            return
+    except (OSError, ValueError):
+        pass
+    ctypes.windll.user32.MessageBoxW(
+        None, f"无法启动，请先退出旧版资金雷达或检查端口 {port} 是否已占用。", "资金雷达", 0x30
+    )
 
 
 def mac_window(server, url):
@@ -605,8 +661,11 @@ if __name__ == "__main__":
     try:
         server = RadarServer(("127.0.0.1", port), Handler)
     except OSError:
-        if not PACKAGED:
+        if not PACKAGED or "--no-browser" in sys.argv:
             raise
+        if sys.platform == "win32":
+            windows_existing(port)
+            sys.exit(0)
         if sys.platform == "darwin":
             from tkinter import messagebox
 
@@ -617,15 +676,13 @@ if __name__ == "__main__":
     threading.Thread(target=schedule, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}"
     print(f"资金雷达 v{VERSION} {url}", flush=True)
-    if PACKAGED and sys.platform == "darwin" and "--no-browser" not in sys.argv:
+    if PACKAGED and (sys.platform == "win32" or "--no-browser" not in sys.argv):
         with server:
-            mac_window(server, url)
+            if sys.platform == "win32":
+                windows_tray(server, url)
+            else:
+                mac_window(server, url)
         sys.exit(0)
-    if PACKAGED and "--no-browser" not in sys.argv:
-        import webbrowser
-
-        print("请保持此窗口打开，按 Ctrl+C 停止服务。", flush=True)
-        webbrowser.open(url)
     with server:
         try:
             server.serve_forever()
