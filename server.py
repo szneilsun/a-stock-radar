@@ -28,7 +28,14 @@ import simulation
 ROOT = Path(__file__).resolve().parent
 VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
 PACKAGED = getattr(sys, "frozen", False)
-DEFAULT_DATA = Path(os.environ["LOCALAPPDATA"]) / "AStockRadar" if PACKAGED and sys.platform == "win32" else ROOT / ".local"
+DEFAULT_DATA = ROOT / ".local"
+if PACKAGED and sys.platform == "win32":
+    DEFAULT_DATA = Path(os.environ["LOCALAPPDATA"]) / "AStockRadar"
+elif PACKAGED and sys.platform == "darwin":
+    import certifi
+
+    os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+    DEFAULT_DATA = Path.home() / "Library" / "Application Support" / "AStockRadar"
 DATA = Path(os.getenv("RADAR_DATA", DEFAULT_DATA))
 DATA.mkdir(exist_ok=True, parents=True)
 store = indicators.Store(str(DATA / "radar.sqlite"))
@@ -100,8 +107,9 @@ def sync(key):
     try:
         state[key] = {"status": "更新中"}
         if key == "quotes":
-            result = quotes.snapshot()
-            if not result["stocks"] or not result["indices"] or result["asof"] < cache()["asof"]:
+            previous = cache()
+            result = quotes.snapshot(previous["indices"])
+            if not result["stocks"] or not result["indices"] or result["asof"] < previous["asof"]:
                 raise ValueError("empty or outdated snapshot")
             save(DATA / "market.json", result)
             if result["asof"][11:16] >= "15:00":
@@ -575,6 +583,23 @@ class RadarServer(ThreadingHTTPServer):
     request_queue_size = 64
 
 
+def mac_window(server, url):
+    import tkinter as tk
+    import webbrowser
+
+    window = tk.Tk()
+    window.title(f"资金雷达 v{VERSION}")
+    tk.Label(window, text=f"本机服务运行中\n{url}", padx=40, pady=16).pack()
+    tk.Button(window, text="打开资金雷达", command=lambda: webbrowser.open(url)).pack()
+    tk.Button(window, text="停止服务并退出", command=window.destroy).pack(pady=12)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    window.after(200, lambda: webbrowser.open(url))
+    try:
+        window.mainloop()
+    finally:
+        server.shutdown()
+
+
 if __name__ == "__main__":
     port = int(os.getenv("RADAR_PORT", "8765"))
     try:
@@ -582,11 +607,20 @@ if __name__ == "__main__":
     except OSError:
         if not PACKAGED:
             raise
-        input(f"无法启动，请检查端口 {port} 是否已占用。按回车退出。")
+        if sys.platform == "darwin":
+            from tkinter import messagebox
+
+            messagebox.showerror("资金雷达", f"无法启动，请检查端口 {port} 是否已占用。")
+        else:
+            input(f"无法启动，请检查端口 {port} 是否已占用。按回车退出。")
         sys.exit(1)
     threading.Thread(target=schedule, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}"
     print(f"资金雷达 v{VERSION} {url}", flush=True)
+    if PACKAGED and sys.platform == "darwin" and "--no-browser" not in sys.argv:
+        with server:
+            mac_window(server, url)
+        sys.exit(0)
     if PACKAGED and "--no-browser" not in sys.argv:
         import webbrowser
 

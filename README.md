@@ -19,3 +19,9 @@ python3 -B server.py
 服务仅监听本机。默认数据目录为 `.local/`，可用 `RADAR_DATA` 指定其他目录。不要提交本地数据或访问凭据。暗盘和决策先锋需自行接入授权原始数据，未接入时留空。
 
 [使用说明](使用说明.md) · [数据接入](数据接入.md) · [发布说明](发布说明.md)
+
+## macOS 与版本发布
+
+Mac 用户从 Releases 下载对应的 `macOS-arm64.zip`（Apple 芯片）或 `macOS-x64.zip`（Intel），解压后运行 AStockRadar.app。应用未经 Apple 公证。默认数据目录为 `~/Library/Application Support/AStockRadar`。
+
+发布时更新 `VERSION` 和 `发布说明.md`，提交后推送与版本一致的 `vX.Y.Z` 标签。GitHub Actions 在 Windows 和两种 Mac 架构上并行构建并测试，全部通过才会创建包含三个包和校验文件的 Release。手动运行工作流只构建、不发布。

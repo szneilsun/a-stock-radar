@@ -1056,15 +1056,12 @@ const app = createApp({
       return {
         animation: false,
         grid: { left: 1, right: 2, top: 4, bottom: 3 },
-        xAxis: { type: 'category', data: slots, show: false, boundaryGap: false },
+        xAxis: { type: 'category', data: idx.sparkTimes, show: false, boundaryGap: false },
         yAxis: { show: false, scale: true },
         series: [
           {
             type: 'line',
-            data: slots.map((time) => {
-              const i = idx.sparkTimes.indexOf(time);
-              return i < 0 ? null : idx.spark[i];
-            }),
+            data: idx.spark,
             symbol: 'none',
             lineStyle: { color, width: 1.8 },
             areaStyle: {

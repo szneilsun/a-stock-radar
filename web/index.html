@@ -156,6 +156,7 @@
                 class="spark"
                 :title="idx.sparkDate+' 当日分时走势 · 更新至 '+idx.sparkTimes.at(-1)"
               ></chart>
+              <small v-else class="spark-wait">{{idx.spark?.length?'等待下一分钟':'暂无分时'}}</small>
             </a>
           </div>
           <button class="index-toggle" :aria-expanded="indicesOpen" :title="indicesOpen?'收起指数':'展开全部指数'" @click="indicesOpen=!indicesOpen;if(indicesOpen)loadIndices()">

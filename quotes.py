@@ -310,9 +310,16 @@ def price_series(code, unit, adjust):
     return list(years.values())
 
 
-def intraday(code):
+def intraday(code, session=None):
     """Minute quotes with cumulative turnover in yuan and volume in 100-share lots."""
     symbol = _detail_symbol(code)
+    if INDEX_CODE.fullmatch(code):
+        try:
+            charts = price_series(code, "five", "raw")
+            if charts and (not session or charts[-1]["date"] == session):
+                return charts[-1]
+        except _ERRORS:
+            pass
     payload = json.loads(_get(_MINUTE + symbol))["data"][symbol]
     return minute_series(code, payload["data"], _number(payload["qt"][symbol][4]))
 
@@ -434,34 +441,45 @@ def _turnover(stamp, sessions, sh, sz, bj):
     )
 
 
-def snapshot():
+def index_spark(item, chart, previous):
+    """Merge only matching session data; a failed poll must not erase earlier points."""
+    day = item["asof"][:10]
+    points = {}
+    if previous.get("sparkDate") == day and previous.get("code") == item["code"]:
+        points.update(zip(previous.get("sparkTimes", []), previous.get("spark", [])))
+    if chart and chart["date"] == day:
+        points.update((p["time"], p["price"]) for p in chart["points"])
+    clock = item["asof"][11:16]
+    if "09:30" <= clock <= "11:30" or "13:00" <= clock <= "15:00":
+        if item["price"] > 0:
+            points[clock] = item["price"]
+    times = sorted(t for t in points if t <= clock)
+    item.update(sparkTimes=times, sparkDate=day if times else None, spark=[points[t] for t in times])
+
+
+def snapshot(previous_indices=()):
     """Latest provider timestamp (China time), yuan amounts and percentage points."""
     deadline = monotonic() + 12
     with ThreadPoolExecutor(max_workers=9) as pool:
         market = pool.submit(_quotes, _INDICES)
-        sparks = {s: pool.submit(intraday, s) for s in _INDICES}
+        previous = {idx["code"]: idx for idx in previous_indices}
         sessions = pool.submit(_daily, _INDICES[0], 20)
         flows = [pool.submit(_market_minutes, s) for s in ("sh000001", "sz399001", "bj899050")]
         initials = {}
-        symbols = _universe(initials)
         quotes = market.result()
+        sparks = {s: pool.submit(intraday, s, quotes[s][0][:10]) for s in _INDICES if s in quotes}
+        symbols = _universe(initials)
         indices, stamps = [], []
         for s in _INDICES:
             if s not in quotes:
                 raise ValueError("Missing index " + s)
             stamp, item = quotes[s]
             # Card sparklines are the quote session's minute prices, never daily closes.
-            item.update(spark=[], sparkDate=None, sparkTimes=[])
             try:
                 chart = sparks[s].result()
-                if chart["date"] == stamp[:10] and chart["points"]:
-                    item.update(
-                        spark=[point["price"] for point in chart["points"]],
-                        sparkDate=chart["date"],
-                        sparkTimes=[point["time"] for point in chart["points"]],
-                    )
             except _ERRORS:
-                pass
+                chart = None
+            index_spark(item, chart, previous.get(s, {}))
             if s == _INDICES[0]:
                 try:
                     item["sessions"] = [bar["date"] for bar in sessions.result()]
