@@ -716,9 +716,17 @@ class Handler(BaseHTTPRequestHandler):
     def dispatch(self):
         global generation
         host = self.headers.get("Host", "")
+        allowed_hosts = {
+            "localhost:" + str(self.server.server_port),
+            "127.0.0.1:" + str(self.server.server_port),
+        }
+        allowed_hosts.update(
+            item.strip()
+            for item in os.getenv("RADAR_ALLOWED_HOSTS", "").split(",")
+            if item.strip()
+        )
         if (
-            host
-            not in ("localhost:" + str(self.server.server_port), "127.0.0.1:" + str(self.server.server_port))
+            host not in allowed_hosts
             or self.headers.get("Origin", "http://" + host) != "http://" + host
         ):
             return self.reply({"error": "仅限本机访问"}, 403)
@@ -994,8 +1002,9 @@ def mac_window(server, url):
 
 if __name__ == "__main__":
     port = int(os.getenv("RADAR_PORT", "8765"))
+    bind_host = os.getenv("RADAR_BIND", "127.0.0.1")
     try:
-        server = RadarServer(("127.0.0.1", port), Handler)
+        server = RadarServer((bind_host, port), Handler)
     except OSError:
         if not PACKAGED or "--no-browser" in sys.argv:
             raise

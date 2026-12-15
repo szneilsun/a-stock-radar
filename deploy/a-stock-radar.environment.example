@@ -1,0 +1,5 @@
+# Defaults preserve loopback-only access.
+RADAR_BIND=127.0.0.1
+
+# Optional comma-separated Host:port allowlist for a configured listener.
+RADAR_ALLOWED_HOSTS=

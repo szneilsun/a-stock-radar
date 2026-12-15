@@ -1,0 +1,31 @@
+[Unit]
+Description=A Stock Radar
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=radar
+Group=radar
+WorkingDirectory=/opt/a-stock-radar
+EnvironmentFile=-/etc/a-stock-radar/environment
+Environment=RADAR_DATA=/var/lib/a-stock-radar
+Environment=RADAR_PORT=8765
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -B server.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/a-stock-radar
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
