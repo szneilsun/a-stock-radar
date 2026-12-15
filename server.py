@@ -22,6 +22,7 @@ import engine
 import formulas
 import funds
 import indicators
+import installer
 import intranews
 import live
 import market_clock
@@ -69,6 +70,7 @@ generation = 0
 latest_check = {}
 upgrade_lock = threading.Lock()
 upgrade_info = {}
+restart_pending = threading.Event()
 
 
 def load(path, fallback):
@@ -164,7 +166,8 @@ def check_updates(force=False):
         except ValueError as exc:
             info = dict(current=VERSION, error=str(exc), url=updates.RELEASES)
         ttl = 300 if "error" in info else 21600
-        upgrade_info = dict(info, checked=now().strftime("%m-%d %H:%M"), expires=time.monotonic()+ttl)
+        upgrade_info = dict(info, checked=now().strftime("%m-%d %H:%M"), expires=time.monotonic()+ttl,
+                            canInstall=installer.target() is not None)
         return upgrade_info
 
 
@@ -236,7 +239,7 @@ def schedule():
     last_sync = float("-inf")
     next_archive_check = 0
     calendar_day = None
-    while True:
+    while not restart_pending.is_set():
         tick = time.monotonic()
         if calendar_day != now().date():
             calendar_day = now().date()
@@ -735,6 +738,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({"count": count})
             if p == "/api/update":
                 with upgrade_lock:
+                    if restart_pending.is_set():
+                        raise ValueError("正在重启，请稍候")
+                    if body.get("action") == "install":
+                        if self.headers.get("Origin") != "http://" + host:
+                            return self.reply({"error": "请在本机页面更新"}, 403)
+                        if lab.job.get("running"):
+                            raise ValueError("历史行情正在同步，请完成后再更新")
+                        try:
+                            result = installer.install(VERSION, body["tag"], self.server.server_port)
+                        except OSError:
+                            raise ValueError("无法准备更新，请检查安装目录权限和磁盘空间，或手动下载") from None
+                        try:
+                            return self.reply(result)
+                        finally:
+                            restart_pending.set()
                     return self.reply(updates.download(body["tag"], Path.home() / "Downloads"))
             if p == "/api/monitor":
                 return self.reply(monitor.settings(body))
@@ -907,8 +925,13 @@ def windows_tray(server, url):
     def ready(icon):
         icon.visible = True
         monitor.tray = icon
-        if "--no-browser" not in sys.argv:
+        if "--no-browser" not in sys.argv and "--updated" not in sys.argv:
             webbrowser.open(url)
+        def watch_restart():
+            restart_pending.wait()
+            icon.stop()
+
+        threading.Thread(target=watch_restart, daemon=True).start()
 
     menu = pystray.Menu(
         pystray.MenuItem("打开资金雷达", open_page, default=True),
@@ -953,7 +976,16 @@ def mac_window(server, url):
     tk.Button(window, text="打开资金雷达", command=lambda: webbrowser.open(url)).pack()
     tk.Button(window, text="停止服务并退出", command=window.destroy).pack(pady=12)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    window.after(200, lambda: webbrowser.open(url))
+    if "--updated" not in sys.argv:
+        window.after(200, lambda: webbrowser.open(url))
+
+    def watch_restart():
+        if restart_pending.is_set():
+            window.destroy()
+        else:
+            window.after(250, watch_restart)
+
+    watch_restart()
     try:
         window.mainloop()
     finally:

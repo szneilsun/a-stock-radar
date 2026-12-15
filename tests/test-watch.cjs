@@ -7,7 +7,9 @@ const day = sessions.at(-1);
 const stock = {code, dark: 10};
 const rows = sessions.map((date, i) => ({date, dark: i, dark_time: '15:00:00'}));
 let items = [{code, main: 0, time: day + ' 14:00:00'}];
+let backup = [];
 const api = async path => {
+  if (path.startsWith('funds?kind=main')) return {items: backup, source: '新浪财经'};
   if (path.startsWith('funds?kind=watch')) return {items, source: 'live'};
   if (path.startsWith('funds?kind=history')) return {items: [{time: sessions[3], main: 999}]};
   if (path.startsWith('formulas')) return {rows};
@@ -32,6 +34,10 @@ const ctx = {...views.data(), ...views.methods, watchKey: 'active', watch: [code
   rows.splice(3, 1);
   await ctx.loadWatchQuotes(true);
   assert.equal(ctx.watchQuote(stock).dark3, undefined);
+  backup = [{time: day + ' 15:00', main: 68082905.38}];
+  await ctx.loadWatchQuotes();
+  assert.equal(ctx.watchQuote(stock).main, 68082905.38);
+  assert.match(ctx.watchQuote(stock).mainTitle, /新浪财经 2026-12-15 15:00/);
   items = [{code, main: 123, time: day + ' 15:00:00'}];
   ctx.data.day = '2026-12-16';
   await ctx.loadWatchQuotes();

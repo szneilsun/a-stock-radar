@@ -22,6 +22,8 @@ _MARKETS = {
 _CODE = r"(?:(?:60|68|00|30)[0-9]{4}|920[0-9]{3})"
 _FLOW = ("main", "small", "medium", "large", "super")
 _LOCKS = [threading.Lock() for _ in range(64)]
+_SINA_LOCK = threading.Lock()
+_sina_snapshot = (0, {})
 
 
 def _num(value):
@@ -187,7 +189,7 @@ def _ranking(kind):
     )
 
 
-def _sina(kind):
+def _sina(kind, *, watch=False):
     stock = kind == "stocks"
     base = "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_bkzj_"
     suffix = (
@@ -196,6 +198,8 @@ def _sina(kind):
         else "bk?page=1&num=500&sort=netamount&asc=0&fenlei=" + str(int(kind == "concept"))
     )
     rows = json.loads(_get(base + suffix, timeout=8).decode("gb18030"))
+    if watch:
+        return {row["symbol"]: row for row in rows}
     items = []
     for row in rows:
         code = row["symbol"][2:] if stock else row["category"]
@@ -227,6 +231,30 @@ def _sina(kind):
     )
 
 
+def _sina_main(code, ttl):
+    global _sina_snapshot
+    # Share one ranking download across the watchlist, including failed attempts.
+    with _SINA_LOCK:
+        expires, rows = _sina_snapshot
+        if time.monotonic() >= expires:
+            try:
+                rows = _sina("stocks", watch=True)
+            except _ERRORS:
+                rows = {}
+            _sina_snapshot = (time.monotonic() + ttl, rows)
+    symbol = ("sh" if code.startswith("6") else "sz") + code
+    quote = rows.get(symbol, {})
+    main = _num(quote.get("r0_net"))
+    inflow, outflow, ratio = (_num(quote.get(k)) for k in ("inamount", "outamount", "r0_ratio"))
+    if None in (main, inflow, outflow, ratio) or inflow + outflow <= 0:
+        raise ValueError("暂无新浪主力净额")
+    # The ranking is undated. Identify the matching minute, never use fetch time or total net.
+    for tick in reversed(_sina_series("minute", code)["items"]):
+        if (tick["inflow"], tick["outflow"], tick["rate"]) == (inflow, outflow, ratio * 100):
+            return dict(items=[dict(time=tick["time"], main=main)], at=tick["time"])
+    raise ValueError("主力资金时间未核实")
+
+
 def _watch(codes):
     if not 1 <= len(codes) <= 50 or not all(re.fullmatch(_CODE, c) for c in codes):
         raise ValueError("无效自选代码")
@@ -251,7 +279,8 @@ def query(params, data_dir, ttl):
         return _watch(params.get("codes", "").split(","))
     code = "" if kind in _MARKETS else params.get("code", "")
     if kind not in _MARKETS and (
-        kind not in ("minute", "history", "book", "ticks") or not re.fullmatch(_CODE, code)
+        kind not in ("minute", "history", "book", "ticks", "main") or not re.fullmatch(_CODE, code)
+        or (kind == "main" and code.startswith("92"))
     ):
         raise ValueError("无效资金请求")
     path = data_dir / "funds" / f"v2-{kind}{code}.json"
@@ -266,10 +295,14 @@ def query(params, data_dir, ttl):
         except _ERRORS:
             pass
         source = "腾讯行情" if kind in ("book", "ticks") else "东方财富"
+        if kind == "main":
+            source = "新浪财经"
         try:
             try:
                 result = (
-                    _ranking(kind)
+                    _sina_main(code, ttl)
+                    if kind == "main"
+                    else _ranking(kind)
                     if kind in _MARKETS
                     else _book(code)
                     if kind == "book"
@@ -280,7 +313,7 @@ def query(params, data_dir, ttl):
                 if kind not in ("book", "ticks") and not any(r["main"] is not None for r in result["items"]):
                     raise ValueError("暂无净流入数据")
             except _ERRORS:
-                if kind in ("book", "ticks") or code.startswith("92"):
+                if kind in ("book", "ticks", "main") or code.startswith("92"):
                     raise
                 result = _sina(kind) if kind in _MARKETS else _sina_series(kind, code)
                 source = "新浪财经"

@@ -406,6 +406,7 @@ const app = createApp({
     upgradeTag: '',
     upgradeBusy: false,
     upgradeNote: '',
+    upgradeTimer: null,
     auto: localStorage.auto !== 'false',
     metric: '涨跌幅',
     q: '',
@@ -1638,6 +1639,29 @@ const app = createApp({
       } catch (e) { this.upgradeNote = e.message; }
       finally { this.upgradeBusy = false; }
     },
+    async installVersion() {
+      if (this.upgradeBusy || !this.upgrade?.newer || !this.upgrade.canInstall) return;
+      this.upgradeBusy = true;
+      this.upgradeNote = '正在下载、校验并准备更新…';
+      try {
+        const result = await api('update', {action: 'install', tag: this.upgrade.latest});
+        if (!result.restarting) throw new Error('当前程序不支持自动安装，请改用手动下载');
+        this.upgradeNote = '正在重启资金雷达，连接成功后将自动刷新…';
+        const deadline = Date.now() + 150000;
+        while (Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 1200));
+          try {
+            const info = await api('version');
+            if (info.name === 'radar' && info.version === result.version) {
+              location.reload();
+              return;
+            }
+          } catch { /* The local service is restarting. */ }
+        }
+        this.upgradeNote = '未确认新版启动，请重新打开资金雷达并检查版本，必要时手动安装。';
+      } catch (e) { this.upgradeNote = e.message; }
+      finally { this.upgradeBusy = false; }
+    },
     async downloadVersion() {
       this.upgradeBusy = true;
       this.upgradeNote = '正在下载并校验…';
@@ -1750,6 +1774,9 @@ const app = createApp({
     window.addEventListener('resize', () => { this.narrowChart = window.innerWidth < 850; });
     this.route();
     this.checkVersion();
+    this.upgradeTimer = setInterval(() => {
+      if (!this.upgradeBusy && this.panel !== 'data') this.checkVersion();
+    }, 6 * 60 * 60 * 1000);
     if (window.EventSource) {
       const events = new EventSource('/api/events');
       events.onmessage = ({data}) => {
@@ -1812,6 +1839,9 @@ const app = createApp({
       if (this.panel || this.conceptOpen) this.close();
       else if (this.code) this.backToList();
     });
+  },
+  beforeUnmount() {
+    clearInterval(this.upgradeTimer);
   },
 });
 app.component('i-c', {

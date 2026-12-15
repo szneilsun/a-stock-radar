@@ -1,10 +1,34 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import funds
 
 
 class WatchFlows(unittest.TestCase):
+    @patch.object(funds, "_sina_snapshot", (0, {}))
+    @patch("funds._sina_series")
+    @patch("funds._sina")
+    def test_verified_main_only_and_shared_ranking(self, ranking, series):
+        quote = dict(r0_net="0", inamount="90", outamount="70", r0_ratio="0")
+        ranking.return_value = {"sh688072": quote, "sh688347": dict(quote, r0_net="12", r0_ratio="0.1")}
+        tick = dict(time="2026-12-15 15:00", inflow=90, outflow=70, rate=0, net=20)
+        series.return_value = dict(items=[tick])
+        with TemporaryDirectory() as folder:
+            def fetch(code):
+                return funds.query(dict(kind="main", code=code, refresh="1"), Path(folder), 30)
+
+            first = fetch("688072")
+            self.assertEqual(first["items"], [dict(time=tick["time"], main=0)])
+            self.assertEqual(first["source"], "新浪财经")
+            self.assertEqual(fetch("688347")["items"], [])
+            tick["rate"] = 10
+            self.assertEqual(fetch("688347")["items"][0]["main"], 12)
+            tick["inflow"] = 99
+            self.assertTrue(fetch("688347")["stale"])
+            ranking.assert_called_once_with("stocks", watch=True)
+
     @patch("funds._east")
     def test_batch_uses_each_exchange_timestamp_and_yuan(self, east):
         east.return_value = {"diff": [
