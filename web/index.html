@@ -517,12 +517,14 @@
               </div>
               <div class="feed">
                 <div class="line"><b>版本更新</b><div class="push"></div>
-                  <button class="box" @click="checkVersion(true)" :disabled="upgradeBusy"><i-c n="RefreshCw"></i-c>检查更新</button>
+                  <button class="box" @click="checkVersion(true)" :disabled="upgradeBusy"><i-c n="RefreshCw" :class="{spin:upgradeBusy&&!upgradeNote}"></i-c>检查更新</button>
                 </div>
-                <p>{{upgrade?.error || (upgrade?.latest ? (upgrade.newer?'发现新版 ':'最新发布 ')+upgrade.latest : '正在检查…')}}</p>
-                <div class="line" v-if="upgrade?.tags&&upgrade.package">
+                <p v-if="upgradeBusy&&!upgradeNote">正在检查更新…</p>
+                <p v-else-if="upgrade?.error">{{upgrade.error}}</p>
+                <p v-else-if="upgrade?.latest">{{upgrade.newer?'发现新版 ':upgrade.latest==='v'+upgrade.current?'已是最新版本 ':'最新正式版 '}}{{upgrade.latest}} · {{upgrade.checked}} 检查</p>
+                <div class="line flex" v-if="upgrade?.tags&&upgrade.package">
                   <select aria-label="安装包版本" v-model="upgradeTag" :disabled="upgradeBusy"><option v-for="tag in upgrade.tags">{{tag}}</option></select>
-                  <button class="box" @click="downloadVersion" :disabled="upgradeBusy"><i-c n="Download"></i-c>下载安装包</button>
+                  <button class="box" @click="downloadVersion" :disabled="upgradeBusy"><i-c n="Download"></i-c>下载 {{upgrade.package}}</button>
                 </div>
                 <p v-if="upgradeNote" style="overflow-wrap:anywhere">{{upgradeNote}}</p>
                 <a href="https://github.com/szneilsun/a-stock-radar/releases" target="_blank" rel="noopener">全部版本与安装说明</a>

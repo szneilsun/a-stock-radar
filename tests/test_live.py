@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import tempfile
 import unittest
@@ -6,6 +7,7 @@ from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 import archive
 import calibration
@@ -226,24 +228,71 @@ class Calibration(unittest.TestCase):
 
 
 class Installer(unittest.TestCase):
-    @patch("updates.package", return_value="windows-x64.exe")
-    def test_verified_or_discarded(self, package):
-        name = "AStockRadar-1.4.0-windows-x64.exe"
-        metadata = dict(isDraft=False, isPrerelease=False,
-                        assets=[dict(name=name, digest="sha256:" + hashlib.sha256(b"ok").hexdigest())])
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        platform = patch.object(updates, "package", return_value="windows-x64.exe")
+        platform.start()
+        self.addCleanup(platform.stop)
+        request = patch.object(updates, "urlopen")
+        self.request = request.start()
+        self.addCleanup(request.stop)
 
-        def fake(command, *args, **kwargs):
-            if command == "list":
-                return b'[{"tagName":"v1.4.0"},{"tagName":"v1.10.0"}]'
-            if command == "view":
-                return json.dumps(metadata)
-            (Path(args[-1]) / name).write_bytes(payload)
+    @staticmethod
+    def release(tag="v1.5.1", suffix="windows-x64.exe"):
+        asset = dict(name=f"AStockRadar-{tag[1:]}-{suffix}", state="uploaded", size=2,
+                     digest="sha256:" + hashlib.sha256(b"ok").hexdigest())
+        return dict(tag_name=tag, draft=False, prerelease=False, assets=[asset])
 
-        with tempfile.TemporaryDirectory() as tmp, patch.object(updates, "gh", side_effect=fake):
-            self.assertEqual(updates.releases("1.5.0")["latest"], "v1.10.0")
-            payload = b"corrupt"
+    @staticmethod
+    def response(data):
+        return io.BytesIO(json.dumps(data).encode())
+
+    def test_anonymous_stable_releases_for_platform(self):
+        missing = self.release("v1.11.0")
+        missing["assets"][0]["digest"] = None
+        self.request.return_value = self.response([
+            self.release(), self.release("v1.10.0"), missing, self.release("v1.12.0", "macOS-arm64.dmg"),
+            dict(self.release("v2.0.0"), draft=True), dict(self.release("v3.0.0"), prerelease=True),
+            self.release("v4.0.0-beta"),
+        ])
+        result = updates.releases("1.5.1")
+        self.assertEqual(result["tags"], ["v1.10.0", "v1.5.1"])
+        self.assertTrue(result["newer"])
+        req = self.request.call_args.args[0]
+        self.assertEqual(req.full_url.split("?")[0], updates.API)
+        self.assertFalse(req.has_header("Authorization"))
+
+    def test_verified_download_and_existing_file(self):
+        meta = self.release()
+        name = meta["assets"][0]["name"]
+        dest = self.folder / name
+        self.request.side_effect = [self.response(meta), io.BytesIO(b"ok"), self.response(meta), self.response(meta)]
+        self.assertEqual(updates.download("v1.5.1", self.folder)["path"], str(dest))
+        self.assertEqual(self.request.call_args.args[0].full_url, f"{updates.RELEASES}/download/v1.5.1/{name}")
+        self.assertEqual(dest.read_bytes(), b"ok")
+        updates.download("v1.5.1", self.folder)
+        self.assertEqual(self.request.call_count, 3)
+        dest.write_bytes(b"no")
+        with self.assertRaisesRegex(ValueError, "同名文件"):
+            updates.download("v1.5.1", self.folder)
+        self.assertEqual(dest.read_bytes(), b"no")
+
+    def test_corrupt_or_incomplete_discarded(self):
+        for payload in (io.BytesIO(b"no"), io.BytesIO(b"o"), io.BytesIO(b"oversized"), TimeoutError()):
+            self.request.side_effect = [self.response(self.release()), payload]
             with self.assertRaises(ValueError):
-                updates.download("v1.4.0", Path(tmp))
-            self.assertFalse(list(Path(tmp).iterdir()))
-            payload = b"ok"
-            self.assertEqual(updates.download("v1.4.0", Path(tmp))["path"], str(Path(tmp) / name))
+                updates.download("v1.5.1", self.folder)
+            self.assertFalse(list(self.folder.iterdir()))
+
+    def test_invalid_tag_prerelease_and_rate_limit(self):
+        with self.assertRaises(ValueError):
+            updates.download("v1.5.1/other", self.folder)
+        self.request.assert_not_called()
+        self.request.return_value = self.response(dict(self.release(), prerelease=True))
+        with self.assertRaisesRegex(ValueError, "正式版"):
+            updates.download("v1.5.1", self.folder)
+        self.request.side_effect = HTTPError(updates.API, 429, "rate limit", {}, io.BytesIO())
+        with self.assertRaisesRegex(ValueError, "限制访问"):
+            updates.releases("1.5.1")

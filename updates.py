@@ -1,32 +1,49 @@
-"""Opt-in local download of verified assets from the project's private releases."""
+"""Anonymous release checks and opt-in downloads from GitHub."""
 
 import hashlib
 import json
 import platform
 import re
-import shutil
-import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
+from http.client import HTTPException
 from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 REPO = "szneilsun/a-stock-radar"
 RELEASES = f"https://github.com/{REPO}/releases"
+API = f"https://api.github.com/repos/{REPO}/releases"
+TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 
 
-def gh(*args, timeout=12):
-    executable = shutil.which("gh")
-    if not executable and sys.platform == "darwin":
-        executable = next((p for p in ("/opt/homebrew/bin/gh", "/usr/local/bin/gh") if Path(p).is_file()), None)
-    if not executable:
-        raise ValueError("未找到 GitHub CLI，可登录 GitHub 后从发布页下载")
+@contextmanager
+def _request(url, timeout=12):
+    accept = "application/json" if url.startswith(API) else "application/octet-stream"
+    req = Request(url, headers={"User-Agent": "AStockRadar", "Accept": accept})
     try:
-        return subprocess.check_output(
-            [executable, "release", *args, "--repo", REPO], stdin=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        )
-    except (OSError, subprocess.SubprocessError):
-        raise ValueError("无法访问私有发布页，请检查网络和 GitHub CLI 登录状态") from None
+        with urlopen(req, timeout=timeout) as response:
+            yield response
+    except HTTPError as exc:
+        exc.close()
+        if exc.code in (403, 429):
+            raise ValueError("GitHub 暂时限制访问，请稍后重试或从发布页下载") from None
+        if exc.code == 404:
+            raise ValueError("未找到此版本或安装包，请重新检查更新") from None
+        raise ValueError(f"GitHub 暂不可用（HTTP {exc.code}），请稍后重试") from None
+    except (OSError, HTTPException) as exc:
+        if getattr(exc, "filename", None):
+            raise
+        raise ValueError("无法完成 GitHub 请求，请检查网络或从发布页下载") from None
+
+
+def _metadata(path):
+    with _request(API + path) as response:
+        try:
+            return json.load(response)
+        except ValueError:
+            raise ValueError("GitHub 返回的版本信息无效，请稍后重试") from None
 
 
 def package():
@@ -37,38 +54,69 @@ def package():
     return None
 
 
+def _stable(release):
+    return (isinstance(release, dict) and release.get("draft") is False
+            and release.get("prerelease") is False and isinstance(release.get("tag_name"), str)
+            and TAG.fullmatch(release["tag_name"]) is not None)
+
+
+def _asset(release, suffix):
+    name = f"AStockRadar-{release['tag_name'][1:]}-{suffix}"
+    for asset in release.get("assets") or []:
+        if (isinstance(asset, dict) and asset.get("name") == name and asset.get("state") == "uploaded"
+                and re.fullmatch(r"sha256:[0-9a-f]{64}", str(asset.get("digest")))
+                and isinstance(asset.get("size"), int) and asset["size"] > 0):
+            return asset
+    return None
+
+
 def releases(version):
-    data = json.loads(gh("list", "--limit", "12", "--exclude-drafts", "--exclude-pre-releases",
-                         "--json", "tagName"))
-    tags = [r["tagName"] for r in data if re.fullmatch(r"v\d+\.\d+\.\d+", r["tagName"])]
+    data = _metadata("?per_page=30")
+    if not isinstance(data, list):
+        raise ValueError("GitHub 返回的版本列表无效")
+    suffix = package()
+    tags = [r["tag_name"] for r in data if _stable(r) and (not suffix or _asset(r, suffix))]
+
     def parts(tag):
         return tuple(map(int, tag.lstrip("v").split(".")))
+
     if not tags:
-        raise ValueError("没有可用的正式版本")
+        raise ValueError("暂无适配当前系统的可验证正式版，请查看发布页")
     tags.sort(key=parts, reverse=True)
     return dict(current=version, latest=tags[0], newer=parts(tags[0]) > parts(version),
-                tags=tags, package=package(), url=RELEASES)
+                tags=tags[:12], package=suffix, url=RELEASES)
 
 
 def download(tag, folder):
     suffix = package()
-    if not suffix or not isinstance(tag, str) or not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+    if not suffix or not isinstance(tag, str) or not TAG.fullmatch(tag):
         raise ValueError("版本号或平台无效")
-    name = f"AStockRadar-{tag[1:]}-{suffix}"
-    metadata = json.loads(gh("view", tag, "--json", "assets,isDraft,isPrerelease"))
-    digest = next((a.get("digest") for a in metadata["assets"] if a["name"] == name), None)
-    if metadata["isDraft"] or metadata["isPrerelease"] or not digest:
+    metadata = _metadata("/tags/" + tag)
+    if not _stable(metadata) or metadata["tag_name"] != tag:
+        raise ValueError("此版本不是正式版")
+    asset = _asset(metadata, suffix)
+    if not asset:
         raise ValueError("此版本没有可验证的正式安装包")
+    name, digest = asset["name"], asset["digest"]
     folder.mkdir(parents=True, exist_ok=True)
     dest = folder / name
+    if dest.exists():
+        if (not dest.is_file() or dest.stat().st_size != asset["size"]
+                or "sha256:" + hashlib.sha256(dest.read_bytes()).hexdigest() != digest):
+            raise ValueError("下载目录存在不同内容的同名文件，请先移走")
+        return dict(path=str(dest), digest=digest)
     with tempfile.TemporaryDirectory(dir=folder) as temp:
-        gh("download", tag, "--pattern", name, "--dir", temp, timeout=150)
         path = Path(temp) / name
-        if "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        checksum = hashlib.sha256()
+        with _request(f"{RELEASES}/download/{tag}/{name}", timeout=60) as response, path.open("wb") as out:
+            while chunk := response.read(256 * 1024):
+                if out.tell() + len(chunk) > asset["size"]:
+                    raise ValueError("安装包大小异常，未保存文件")
+                checksum.update(chunk)
+                out.write(chunk)
+        if path.stat().st_size != asset["size"] or "sha256:" + checksum.hexdigest() != digest:
             raise ValueError("SHA-256 校验失败，未保存安装包")
         if dest.exists():
-            if hashlib.sha256(dest.read_bytes()).digest() != hashlib.sha256(path.read_bytes()).digest():
-                raise ValueError("下载目录存在不同内容的同名文件，请先移走")
-        else:
-            path.rename(dest)
+            raise ValueError("下载目录已出现同名文件，请重新检查")
+        path.rename(dest)
     return dict(path=str(dest), digest=digest)
