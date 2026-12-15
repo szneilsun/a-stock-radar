@@ -14,10 +14,10 @@ jobs:
     env:
       PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
           architecture: x64
@@ -65,7 +65,7 @@ jobs:
           }
           $hash = (Get-FileHash "dist/$env:EXE" -Algorithm SHA256).Hash.ToLower()
           "$hash  $env:EXE" | Set-Content "dist/$env:EXE.sha256" -Encoding ascii -NoNewline
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: windows-x64
           path: dist/*
@@ -84,10 +84,10 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
           architecture: ${{ matrix.arch }}
@@ -142,7 +142,7 @@ jobs:
             curl -fsS "http://127.0.0.1:8765$path" -o /dev/null
           done
           test -f "$RADAR_DATA/radar.sqlite"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: macOS-${{ matrix.arch }}
           path: AStockRadar-*.dmg*
@@ -156,10 +156,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
           merge-multiple: true
           path: packages
