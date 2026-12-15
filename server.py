@@ -27,7 +27,9 @@ import simulation
 
 ROOT = Path(__file__).resolve().parent
 VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
-DATA = Path(os.getenv("RADAR_DATA", ROOT / ".local"))
+PACKAGED = getattr(sys, "frozen", False)
+DEFAULT_DATA = Path(os.environ["LOCALAPPDATA"]) / "AStockRadar" if PACKAGED and sys.platform == "win32" else ROOT / ".local"
+DATA = Path(os.getenv("RADAR_DATA", DEFAULT_DATA))
 DATA.mkdir(exist_ok=True, parents=True)
 store = indicators.Store(str(DATA / "radar.sqlite"))
 lab = archive.Archive(DATA / "lab.sqlite")
@@ -44,14 +46,14 @@ index_lock = threading.Lock()
 
 def load(path, fallback):
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return fallback
 
 
 def save(path, value):
     tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(value, ensure_ascii=False, allow_nan=False))
+    tmp.write_text(json.dumps(value, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     tmp.replace(path)
 
 
@@ -574,9 +576,22 @@ class RadarServer(ThreadingHTTPServer):
 
 
 if __name__ == "__main__":
-    server = RadarServer(("127.0.0.1", int(os.getenv("RADAR_PORT", "8765"))), Handler)
+    port = int(os.getenv("RADAR_PORT", "8765"))
+    try:
+        server = RadarServer(("127.0.0.1", port), Handler)
+    except OSError:
+        if not PACKAGED:
+            raise
+        input(f"无法启动，请检查端口 {port} 是否已占用。按回车退出。")
+        sys.exit(1)
     threading.Thread(target=schedule, daemon=True).start()
-    print(f"资金雷达 v{VERSION} http://127.0.0.1:{server.server_port}", flush=True)
+    url = f"http://127.0.0.1:{server.server_port}"
+    print(f"资金雷达 v{VERSION} {url}", flush=True)
+    if PACKAGED and "--no-browser" not in sys.argv:
+        import webbrowser
+
+        print("请保持此窗口打开，按 Ctrl+C 停止服务。", flush=True)
+        webbrowser.open(url)
     with server:
         try:
             server.serve_forever()

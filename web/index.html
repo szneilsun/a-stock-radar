@@ -43,7 +43,17 @@
           </div>
         </div>
       </header>
-      <market-cloud v-if="cloud&&!code" :stocks="priced" :sectors="sectors" :sector="cloudSector"
+      <main v-if="cloud&&!code&&externalCloud" class="cloud">
+        <div class="cloud-tools">
+          <button @click="go(0)" title="返回市场总览"><i-c n="ChevronLeft"></i-c>板块热力图</button>
+          <button class="cloud-local" @click="cloudColor='pct';openCloud()" title="切换到本地沪深 A 股云图">本地 A 股</button>
+          <div class="push"></div>
+          <a class="cloud-origin" :href="cloudUrl" target="_blank" rel="noopener noreferrer" title="在新标签页打开大盘云图">打开原站<i-c n="ArrowUpRight" :s="16"></i-c></a>
+        </div>
+        <iframe class="cloud-frame" :src="cloudUrl" title="大盘云图 · 全市场热力图" referrerpolicy="no-referrer"
+          sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads" allowfullscreen></iframe>
+      </main>
+      <market-cloud v-else-if="cloud&&!code" :stocks="priced" :sectors="sectors" :sector="cloudSector"
         :stamp="data.asof" :auto="auto" :watchlist="watch" v-model:query="cloudQuery" v-model:weight="cloudWeight"
         v-model:coloring="cloudColor"
         v-model:favorites="cloudWatch" @sector="openCloud" @stock="detail"
@@ -174,7 +184,7 @@
           <div class="visuals" v-if="priced.length">
             <section class="heat">
               <div class="cap line">
-                <h2><button class="heatmap-entry" @click="cloudColor='pct';openCloud()" title="点击查看完整板块云图" aria-label="板块热力图，查看完整板块云图">板块热力图<span class="heatmap-entry-hint">查看全部<i-c n="ChevronRight" :s="14"></i-c></span></button></h2>
+                <h2><button class="heatmap-entry" @click="openView('cloud/a/all')" title="打开大盘云图，默认显示 A 股全市场" aria-label="板块热力图，查看完整板块云图">板块热力图<span class="heatmap-entry-hint">查看全部<i-c n="ChevronRight" :s="14"></i-c></span></button></h2>
                 <small>{{sectorCount}} 个板块</small>
                 <div class="push"></div>
                 <div class="segments">

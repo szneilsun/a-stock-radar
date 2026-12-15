@@ -155,7 +155,11 @@ const marketViews = {
       this.calendar = false;
       this.shortView = location.hash === '#/short';
       const cloud = location.hash.match(/^#\/cloud(?:\/([^/]+))?$/);
-      this.cloud = !!cloud;
+      this.externalCloud = location.hash === '#/cloud/a/all' || location.hash === '#/cloud/hk/capital';
+      this.cloudUrl = location.hash === '#/cloud/hk/capital'
+        ? 'https://dpyt.org/hk?size=capital'
+        : 'https://dpyt.org/a/all?period=day&size=marketCap';
+      this.cloud = this.externalCloud || !!cloud;
       try {
         this.cloudSector = decodeURIComponent(cloud?.[1] || '');
       } catch {
@@ -203,7 +207,7 @@ const marketViews = {
       if (report) this.getIssue(report[1]);
       document.title =
         (this.cloud
-          ? (this.cloudSector || '沪深') + '云图'
+          ? this.externalCloud ? '大盘云图' : (this.cloudSector || '沪深') + '云图'
           : this.reading
             ? '盘前研报'
             : this.shortView

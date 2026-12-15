@@ -4,6 +4,10 @@
 
 ## 快速启动
 
+Windows 10/11 x64：从 [Releases](https://github.com/szneilsun/a-stock-radar/releases) 下载 Windows EXE，双击后保留控制台窗口，浏览器会自动打开。无需安装 Python。数据目录为 `%LOCALAPPDATA%\AStockRadar`，可通过 `RADAR_DATA` 覆盖。
+
+### 从源码启动
+
 需要 Python 3.9 或更高版本，无需安装第三方 Python 包。在仓库根目录运行：
 
 ```sh

@@ -1778,6 +1778,19 @@ code {
   min-height: 480px;
   padding: 0 8px 8px;
 }
+.cloud-frame {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  border: 0;
+}
+.cloud-tools .cloud-local,
+.cloud-origin {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent);
+}
 .cloud:fullscreen,
 .cloud.expanded {
   height: 100dvh;

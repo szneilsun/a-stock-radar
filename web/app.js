@@ -364,6 +364,8 @@ const app = createApp({
     indexQuote: null,
     indexScroll: 0,
     cloud: false,
+    externalCloud: false,
+    cloudUrl: '',
     cloudSector: '',
     cloudWeight: 'floatCap',
     cloudQuery: '',
