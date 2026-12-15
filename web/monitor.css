@@ -1,0 +1,65 @@
+.monitor { padding-bottom: 24px; }
+.monitor .cap { gap: 10px; }
+.monitor .segments button { min-height: 30px; font-size: 14px; }
+.monitor input[type='search'] { width: 164px; max-width: 100%; }
+.monitor .auto { color: var(--secondary); white-space: nowrap; }
+.monitor-meta {
+  padding: 0 20px 16px;
+  color: var(--mute);
+  font-size: 13px;
+}
+.monitor p.monitor-meta { padding-top: 16px; }
+.monitor-meta b, .monitor-actions b { color: var(--accent); }
+.monitor .monitor-note { color: var(--warning-text); font-size: 13px; }
+.monitor p.monitor-note { margin-top: 14px; }
+.monitor-scroll {
+  max-height: max(360px, calc(100vh - 288px));
+  overflow: auto;
+  overscroll-behavior-x: contain;
+}
+.monitor-scroll th { position: sticky; top: 0; z-index: 1; }
+.monitor-scroll td { height: 44px; padding-block: 9px; }
+.monitor-scroll th, .monitor-scroll td { padding-inline: 14px; }
+.monitor-scroll tr { background: var(--surface); }
+.monitor-scroll tbody tr:hover { background: var(--soft); }
+.monitor-scroll .left { position: sticky; left: 0; box-shadow: 1px 0 var(--edge); }
+.monitor-scroll td.left { background: inherit; }
+.monitor-scroll th.left { z-index: 2; }
+.monitor-scroll button, .monitor-empty button { color: var(--accent); }
+.monitor-more { width: 100%; height: 42px; }
+.monitor-empty {
+  min-height: 220px;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  gap: 16px;
+  color: var(--mute);
+}
+.monitor form { padding: 12px 20px 20px; font-size: 14px; }
+.monitor form > .line { gap: 16px 24px; }
+.monitor form h3 { padding-top: 20px; border-top: 1px solid var(--edge); }
+.monitor form h3 small { margin-left: 8px; }
+.monitor-rules, .monitor-params {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+.monitor-rules label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.monitor-rules input { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); }
+.monitor-params label { display: grid; gap: 8px; color: var(--secondary); font-size: 13px; }
+.monitor-params input { min-width: 0; }
+.monitor-actions { margin-top: 26px; }
+@media (max-width: 680px) {
+  .monitor .cap, .monitor form, .monitor-meta { padding-inline: 12px; }
+  .monitor .title { padding-block: 14px; gap: 10px; }
+  .monitor .title small { display: block; order: 1; width: 100%; }
+  .monitor .segments { display: grid; grid-template-columns: repeat(2, 1fr); width: 100%; }
+  .monitor .segments button { padding: 4px; }
+  .monitor input[type='search'] { flex: 1 1 126px; min-width: 0; }
+  .monitor-scroll th, .monitor-scroll td { padding-inline: 10px; font-size: 13px; }
+  .monitor-scroll .left button { flex-direction: column; align-items: start; gap: 2px; }
+  .monitor-scroll td small { margin: 0; }
+  .monitor-rules, .monitor-params { grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 16px 10px; }
+  .monitor-rules label { font-size: 13px; }
+  .monitor .monitor-meta .push { margin-left: 0; }
+}

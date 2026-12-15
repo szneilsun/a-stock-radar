@@ -63,10 +63,6 @@ header {
   white-space: nowrap;
   min-height: 34px;
 }
-.theme-picker span {
-  color: var(--mute);
-  margin-right: 2px;
-}
 .theme-picker select {
   position: absolute;
   inset: 0;
@@ -80,8 +76,7 @@ header {
   outline-offset: 3px;
   border-radius: 4px;
 }
-.theme-picker:hover,
-.theme-picker:hover span {
+.theme-picker:hover {
   color: var(--accent);
 }
 .bar .tools {
@@ -127,10 +122,7 @@ header {
 :focus-visible {
   outline-color: var(--accent);
 }
-@media (max-width: 1160px) {
-  .theme-picker span {
-    display: none;
-  }
+@media (max-width: 1300px) {
   .bar nav {
     gap: 12px;
   }
@@ -140,7 +132,16 @@ header {
     display: none;
   }
 }
-@media (min-width: 851px) and (max-width: 1090px) {
+@media (min-width: 1181px) and (max-width: 1240px), (min-width: 1451px) and (max-width: 1580px) {
+  .bar,
+  .bar nav {
+    gap: 10px;
+  }
+  .bar nav button {
+    gap: 4px;
+  }
+}
+@media (min-width: 851px) and (max-width: 1180px) {
   .bar {
     gap: 10px;
   }
@@ -158,6 +159,20 @@ header {
     gap: 0;
     padding: 0 6px;
     height: 32px;
+  }
+}
+@media (min-width: 851px) and (max-width: 970px) {
+  .bar {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 0;
+    padding-top: 12px;
+  }
+  .bar nav {
+    order: 3;
+    width: 100%;
+    height: 46px;
+    justify-content: space-between;
   }
 }
 @media (max-width: 520px) {

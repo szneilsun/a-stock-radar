@@ -185,7 +185,7 @@ const marketViews = {
         document.title = '自选监控 · 资金雷达';
         return;
       }
-      const channels = { funds: 6, recap: 7, session: 8 };
+      const channels = { funds: 6, recap: 7, session: 8, monitor: 9 };
       if (Object.hasOwn(this.labTabs, path) || Object.hasOwn(channels, path)) {
         this.tab = channels[path] ?? 5;
         if (this.tab === 5) this.labMode = path;

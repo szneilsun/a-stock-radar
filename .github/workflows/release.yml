@@ -54,7 +54,7 @@ jobs:
               catch { Start-Sleep 1 }
             }
             if ($info.version -ne (Get-Content VERSION -Raw).Trim()) { throw 'Version mismatch' }
-            foreach ($path in '/', '/signal.png', '/app.js', '/session.js', '/style.css', '/guide', '/api/market', '/api/session') {
+            foreach ($path in '/', '/signal.png', '/app.js', '/session.js', '/monitor.js', '/monitor.css', '/style.css', '/guide', '/api/market', '/api/monitor', '/api/calibration', '/api/session') {
               $response = Invoke-WebRequest "$url$path" -TimeoutSec 15
               if (!$response.RawContentLength) { throw "Empty $path" }
               Write-Host "$path $($response.StatusCode)"
@@ -138,7 +138,7 @@ jobs:
           pid=$!
           trap 'kill "$pid" || true' EXIT
           curl -fsS --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:8765/api/version | python -c 'import json,sys; assert json.load(sys.stdin)["version"]==sys.argv[1]' "$(cat "$RUNNER_TEMP/version")"
-          for path in / /signal.png /app.js /session.js /style.css /guide /api/market /api/session; do
+          for path in / /signal.png /app.js /session.js /monitor.js /monitor.css /style.css /guide /api/market /api/monitor /api/calibration /api/session; do
             curl -fsS "http://127.0.0.1:8765$path" -o /dev/null
           done
           test -f "$RADAR_DATA/radar.sqlite"

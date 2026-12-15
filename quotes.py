@@ -24,7 +24,7 @@ _INDICES = ("sh000001", "sz399001", "sz399006", "sh000680")
 INDEX_CODE = re.compile(r"(?:sh000|sz399|sz970|sz980)[0-9]{3}|bj899050")
 _ERRORS = (OSError, HTTPException, ValueError, KeyError, TypeError, IndexError)
 
-# Curated business labels also provide a small universe if CNInfo is down.
+# Curated business labels supplement the industry feed.
 _GROUPS = {
     "白酒": "600519 000858 000568 600809 002304 000596 603369",
     "食品饮料": "600887 603288 000895 600600",
@@ -88,7 +88,7 @@ def _universe(initials=None):
             for r in rows
             if r.get("category") == "A股" and re.fullmatch(r"(?:60|68|00|30)[0-9]{4}|920[0-9]{3}", r["code"])
         }
-        if len(symbols) > len(_SECTOR):
+        if len(symbols) >= 4500:
             if initials is not None:
                 initials.update(
                     {
@@ -100,7 +100,13 @@ def _universe(initials=None):
             return sorted(symbols)
     except _ERRORS:
         pass
-    return [_symbol(code) for code in _SECTOR]
+    return []
+
+
+def _last_universe(previous):
+    codes = set(previous.get("initials", {}))
+    codes.update(row["code"] for key in ("stocks", "listingExtra") for row in previous.get(key, []))
+    return sorted(_detail_symbol(c) for c in codes if re.fullmatch(r"(?:60|68|00|30)[0-9]{4}|920[0-9]{3}", c))
 
 
 def _number(value):
@@ -137,7 +143,7 @@ def _sectors(stamp, pool, deadline):
     return sectors
 
 
-def _quotes(symbols):
+def _quotes(symbols, delisted=None):
     text = _get(_QT + ",".join(symbols)).decode("gb18030")
     result = {}
     for symbol, body in re.findall(r'v_((?:sh|sz|bj)[0-9]{6})="([^"]*)"', text):
@@ -149,6 +155,8 @@ def _quotes(symbols):
             index = INDEX_CODE.fullmatch(symbol)
             # Delisted securities can still carry today's timestamp and a last price.
             if not index and len(f) > 40 and f[40] == "D":
+                if delisted is not None:
+                    delisted.add(symbol)
                 continue
             item = dict(
                 code=symbol if index else f[2],
@@ -173,6 +181,13 @@ def _quotes(symbols):
             if not index:
                 # Field 35 is price/lots/yuan; field 37 is rounded in 10,000 yuan.
                 item.update(turnover=_number(f[38]), sector=_SECTOR.get(f[2], "未分类"))
+                if len(f) > 49:
+                    try:
+                        ratio = _number(f[49])
+                        if ratio > 0:
+                            item["volumeMultiple"] = ratio
+                    except (ValueError, TypeError):
+                        pass
                 for key, raw in zip(("floatCap", "totalCap"), f[44:46]):
                     try:
                         cap = _number(raw)
@@ -469,20 +484,42 @@ def index_spark(item, chart, previous):
 _directory = {}
 
 
-def snapshot(previous_indices=()):
+def snapshot(previous_snapshot=None):
     """Latest provider timestamp (China time), yuan amounts and percentage points."""
     deadline = monotonic() + 12
     with ThreadPoolExecutor(max_workers=9) as pool:
         market = pool.submit(_quotes, _INDICES)
-        previous = {idx["code"]: idx for idx in previous_indices}
-        sessions = pool.submit(_daily, _INDICES[0], 65)
+        previous_snapshot = previous_snapshot or {}
+        previous = {idx["code"]: idx for idx in previous_snapshot.get("indices", [])}
+        prior_sessions = previous.get(_INDICES[0], {}).get("sessions", [])
         flows = [pool.submit(_market_minutes, s) for s in ("sh000001", "sz399001", "bj899050")]
         # Stock codes, pinyin and industry labels do not change on every quote tick.
         cached = monotonic() < _directory.get("expires", 0)
         initials = _directory["initials"] if cached else {}
         quotes = market.result()
+        session_day = quotes[_INDICES[0]][0][:10]
+        sessions = None if session_day in prior_sessions else pool.submit(_daily, _INDICES[0], 65)
         sparks = {s: pool.submit(intraday, s, quotes[s][0][:10]) for s in _INDICES if s in quotes}
         symbols = _directory["symbols"] if cached else _universe(initials)
+        fallback = _directory["fallback"] if cached else not symbols
+        if not symbols:
+            symbols = _last_universe(previous_snapshot)
+            initials = previous_snapshot.get("initials", {})
+            if len(symbols) < 4500:
+                raise ValueError("无法获取完整股票名录")
+
+        def batch(group):
+            delisted = set()
+            if monotonic() < deadline:
+                try:
+                    return _quotes(group, delisted), len(delisted)
+                except _ERRORS:
+                    pass
+            return {}, 0
+
+        # Slow chart responses must not hold up the first batch of stock quotes.
+        groups = [symbols[i : i + 300] for i in range(0, len(symbols), 300)]
+        results = pool.map(batch, groups)
         indices, stamps = [], []
         for s in _INDICES:
             if s not in quotes:
@@ -496,28 +533,24 @@ def snapshot(previous_indices=()):
             index_spark(item, chart, previous.get(s, {}))
             if s == _INDICES[0]:
                 try:
-                    item["sessions"] = [bar["date"] for bar in sessions.result()]
+                    item["sessions"] = [bar["date"] for bar in sessions.result()] if sessions else prior_sessions
                 except _ERRORS:
-                    item["sessions"] = []
+                    item["sessions"] = prior_sessions
             indices.append(item)
             stamps.append(stamp)
 
-        def batch(group):
-            if monotonic() < deadline:
-                try:
-                    return _quotes(group)
-                except _ERRORS:
-                    pass
-            return {}
-
         stocks, extra = [], []
-        groups = [symbols[i : i + 300] for i in range(0, len(symbols), 300)]
-        results = pool.map(batch, groups)
-        labels = _directory["labels"] if cached else _sectors(stamps[0], pool, deadline)
+        labels = _directory["labels"] if cached else {}
         if not cached:
-            ttl = 3600 if initials and labels else 60
-            _directory.update(symbols=symbols, initials=initials, labels=labels, expires=monotonic()+ttl)
-        for result in results:
+            labels = {r["code"]: r["sector"] for r in previous_snapshot.get("stocks", []) if r.get("sector")}
+            fresh_labels = _sectors(stamps[0], pool, deadline)
+            labels.update(fresh_labels)
+            ttl = 3600 if not fallback and fresh_labels else 60
+            _directory.update(symbols=symbols, initials=initials, labels=labels, fallback=fallback,
+                              expires=monotonic()+ttl)
+        expected = len(symbols)
+        for result, excluded in results:
+            expected -= excluded
             for stamp, item in result.values():
                 if stamp[:10] != stamps[0][:10]:
                     continue
@@ -531,8 +564,6 @@ def snapshot(previous_indices=()):
         if stock["sector"] != "白酒":
             stock["sector"] = labels.get(code, stock["sector"])
     stocks.sort(key=lambda item: item["amount"], reverse=True)
-    if len(stocks) < len(symbols) // 2:
-        raise ValueError("Insufficient A-share coverage")
     turnover = (
         _turnover(max(stamps), indices[0]["sessions"], *(f.result() for f in flows))
         if indices[0]["sessions"]
@@ -540,6 +571,8 @@ def snapshot(previous_indices=()):
     )
     return dict(
         asof=max(stamps),
+        expected=expected,
+        directoryFallback=fallback,
         indices=indices,
         stocks=stocks,
         listingExtra=extra,

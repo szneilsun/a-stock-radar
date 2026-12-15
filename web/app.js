@@ -338,6 +338,7 @@ async function api(path, body) {
   if (!resp.ok) throw Error(obj.error || '请求失败');
   return obj;
 }
+let closedDates = [];
 function marketTimer(callback) {
   let last = Date.now();
   return setInterval(() => {
@@ -345,11 +346,24 @@ function marketTimer(callback) {
     const shanghai = new Date(now + 8 * 3600000);
     const day = shanghai.getUTCDay();
     const minute = shanghai.getUTCHours() * 60 + shanghai.getUTCMinutes();
-    const open = day > 0 && day < 6 && ((minute >= 570 && minute < 690) || (minute >= 780 && minute < 900));
+    const open = day > 0 && day < 6 && !closedDates.includes(shanghai.toISOString().slice(0, 10)) &&
+      ((minute >= 570 && minute < 690) || (minute >= 780 && minute < 900));
     if (!open && now >= last && now - last < 29950) return;
     last = now;
     if (!document.hidden) callback();
   }, 5000);
+}
+
+function mergeMarket(previous, response) {
+  if (!response.base) return response;
+  const {base, order, changed, ...meta} = response;
+  if (base !== previous.revision) throw Error('行情版本已变化，请刷新');
+  const stocks = Object.keys(changed).length
+    ? previous.stocks.map(row => changed[row.code] ? {...row, ...changed[row.code]} : row)
+    : previous.stocks;
+  if (!order) return {...previous, ...meta, stocks};
+  const byCode = new Map(stocks.map(row => [row.code, row]));
+  return {...previous, ...meta, stocks: order.map(code => byCode.get(code) || changed[code])};
 }
 
 const app = createApp({
@@ -365,6 +379,7 @@ const app = createApp({
       ['资金中心', 'ChartNoAxesColumn'],
       ['盘后复盘', 'Clock3'],
       ['盘中新闻', 'Radar'],
+      ['智能盯盘', 'Bell'],
     ],
     data: { stocks: [], indices: [], rules: {}, strategies: {}, feeds: {}, last: {} },
     tab: 0,
@@ -387,6 +402,10 @@ const app = createApp({
     cloudQuery: '',
     cloudWatch: false,
     panel: '',
+    upgrade: null,
+    upgradeTag: '',
+    upgradeBusy: false,
+    upgradeNote: '',
     auto: localStorage.auto !== 'false',
     metric: '涨跌幅',
     q: '',
@@ -646,7 +665,7 @@ const app = createApp({
     },
     fresh() {
       const t = Date.parse(this.data.asof?.replace(' ', 'T') + '+08:00');
-      return this.data.trading && Math.abs(Date.now() - t) < 180000;
+      return this.data.trading && !this.data.lastCheck?.reason && Math.abs(Date.now() - t) < 60000;
     },
     marketSample() {
       return this.listedStocks;
@@ -1363,6 +1382,8 @@ const app = createApp({
       const add = !this.watch.includes(code);
       this.watch = add ? [...this.watch, code] : this.watch.filter((c) => c !== code);
       localStorage.radarWatch = JSON.stringify(this.watch);
+      if (this.data.monitoring)
+        api('monitor', {watchlist: this.watch}).catch(() => this.toast('后台自选同步失败，请在智能盯盘重新保存'));
       this.toast(add ? '已加入自选' : '已移出自选');
     },
     resetEmpty() {
@@ -1607,6 +1628,25 @@ const app = createApp({
         }
       }
     },
+    async checkVersion(force = false) {
+      if (this.upgradeBusy) return;
+      this.upgradeBusy = true;
+      this.upgradeNote = '';
+      try {
+        this.upgrade = await api('update' + (force ? '?refresh=1' : ''));
+        this.upgradeTag = this.upgrade.latest || '';
+      } catch (e) { this.upgradeNote = e.message; }
+      finally { this.upgradeBusy = false; }
+    },
+    async downloadVersion() {
+      this.upgradeBusy = true;
+      this.upgradeNote = '正在下载并校验…';
+      try {
+        const result = await api('update', {tag: this.upgradeTag});
+        this.upgradeNote = 'SHA-256 校验通过：' + result.path;
+      } catch (e) { this.upgradeNote = e.message; }
+      finally { this.upgradeBusy = false; }
+    },
     async load(force = false) {
       if (force && this.tab === 6) this.$refs.funds?.refresh(true);
       if (this.loading) {
@@ -1616,12 +1656,18 @@ const app = createApp({
       this.loading = true;
       try {
         const day = this.selected;
-        const d = await api(
-          force ? 'refresh' : 'market' + (day ? '?date=' + day : ''),
+        const since = this.data.revision;
+        const response = await api(
+          force ? 'refresh' : 'market' + (day ? '?date=' + day : since ? '?since=' + since : ''),
           force ? { date: day || null } : null,
         );
         if (day !== this.selected) return;
-        if (!day && this.data.day === d.day) this.monitor(d);
+        const d = mergeMarket(this.data, response);
+        if (d.calendar) closedDates = d.calendar.closed;
+        if (!day && this.data.day === d.day && !d.monitoring && this.data.stocks !== d.stocks) this.monitor(d);
+        const latest = d.latestAlert?.[0];
+        if (d.monitoring && this.data.revision && latest && latest.time !== this.data.latestAlert?.[0]?.time)
+          this.toast(`${latest.name} · ${latest.detail}`);
         const firstSnapshot = !this.data.asof && d.asof;
         if(this.code&&!this.isIndex&&!this.f10Open&&!day&&(force||this.data.asof!==d.asof)) this.loadFormulas();
         this.data = markRaw(d);
@@ -1703,6 +1749,14 @@ const app = createApp({
     history.scrollRestoration = 'manual';
     window.addEventListener('resize', () => { this.narrowChart = window.innerWidth < 850; });
     this.route();
+    this.checkVersion();
+    if (window.EventSource) {
+      const events = new EventSource('/api/events');
+      events.onmessage = ({data}) => {
+        if (this.auto && !this.selected && !document.hidden && data !== this.data.revision && !this.loading)
+          this.load();
+      };
+    }
     if (!this.reading) this.getIssue();
     window.addEventListener(
       'scroll',
@@ -1833,4 +1887,5 @@ app.component('pulse-desk', pulseDesk);
 app.component('trade-lab', tradeLab);
 app.component('close-review', closeReview);
 app.component('session-news', sessionNews);
+app.component('monitor-desk', monitorDesk);
 app.mount('#app');

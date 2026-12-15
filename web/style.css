@@ -396,9 +396,11 @@ header button:hover:not(:disabled) {
 }
 .connect {
   border: 1px solid var(--outline);
-  padding: 7px 13px;
+  padding: 0 9px;
+  height: 30px;
+  gap: 5px;
   border-radius: 6px;
-  font-size: 13px;
+  font-size: 12px;
 }
 em {
   width: 7px;
@@ -1701,9 +1703,6 @@ code {
   .brand img {
     width: 26px;
     height: 26px;
-  }
-  .connect {
-    font-size: 12px;
   }
   .title {
     gap: 8px;

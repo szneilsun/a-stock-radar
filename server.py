@@ -1,6 +1,7 @@
 """Local-only A-share research dashboard, Python 3.9+."""
 
 import concurrent.futures as futures
+import gzip
 import json
 import os
 import re
@@ -16,11 +17,16 @@ from urllib.parse import parse_qs, urlsplit
 
 import archive
 import briefing
+import calibration
 import engine
 import formulas
 import funds
 import indicators
 import intranews
+import live
+import market_clock
+import updates
+import watcher
 import limits
 import pulse
 import quotes
@@ -58,6 +64,11 @@ limit_lock = threading.Lock()
 recap_lock = threading.Lock()
 headlines_lock = threading.Lock()
 index_lock = threading.Lock()
+views = live.Views()
+generation = 0
+latest_check = {}
+upgrade_lock = threading.Lock()
+upgrade_info = {}
 
 
 def load(path, fallback):
@@ -75,6 +86,29 @@ def save(path, value):
 
 def now():
     return datetime.now(TZ)
+
+
+monitor_path = DATA / "monitor.json"
+monitor = watcher.Watcher(lab, load(monitor_path, {}), lambda data: save(monitor_path, data))
+sample_path = DATA / "calibration.json"
+sample_lock = threading.Lock()
+
+
+def calibrate(body):
+    with sample_lock:
+        samples = load(sample_path, [])
+        snap = cache()
+        if "rows" in body:
+            rows = calibration.validate(body["rows"], now())
+            calibration.capture(rows, snap)
+            samples = calibration.combine(samples, rows)
+        elif "remove" in body:
+            samples = [s for s in samples if list(calibration.key(s)) != body["remove"]]
+        else:
+            raise ValueError("缺少校准样本")
+        result = calibration.report(samples, lab, snap)
+        save(sample_path, samples)
+        return result
 
 
 def system_appearance():
@@ -97,9 +131,41 @@ def system_appearance():
 
 
 def trading():
-    dt = now()
-    t = dt.strftime("%H:%M")
-    return dt.weekday() < 5 and ("09:30" <= t < "11:30" or "13:00" <= t < "15:00")
+    return market_clock.trading(now())
+
+
+def refresh_calendar():
+    path = DATA / "exchange-calendar.json"
+    old = load(path, {})
+    if old.get("html"):
+        parser = market_clock.CalendarParser()
+        parser.feed(old["html"])
+        parser.install()
+    if old.get("asof") == str(now().date()):
+        return
+    try:
+        html = quotes._get(market_clock.CALENDAR_URL).decode("utf8")
+        parser = market_clock.CalendarParser()
+        parser.feed(html)
+        parser.install()
+        if parser.year in market_clock.HOLIDAYS:
+            save(path, dict(asof=str(now().date()), html=html))
+    except quotes._ERRORS:
+        pass
+
+
+def check_updates(force=False):
+    global upgrade_info
+    with upgrade_lock:
+        if not force and time.monotonic() < upgrade_info.get("expires", 0):
+            return upgrade_info
+        try:
+            info = updates.releases(VERSION)
+        except ValueError as exc:
+            info = dict(current=VERSION, error=str(exc), url=updates.RELEASES)
+        ttl = 300 if "error" in info else 21600
+        upgrade_info = dict(info, checked=now().strftime("%m-%d %H:%M"), expires=time.monotonic()+ttl)
+        return upgrade_info
 
 
 def sync_seconds():
@@ -120,15 +186,18 @@ def cache():
 
 
 def sync(key):
+    global latest_check, generation
     if not locks[key].acquire(False):
         return
     try:
         state[key] = {"status": "更新中"}
         if key == "quotes":
             previous = cache()
-            result = quotes.snapshot(previous["indices"])
-            if not result["stocks"] or not result["indices"] or result["asof"] < previous["asof"]:
-                raise ValueError("empty or outdated snapshot")
+            result = quotes.snapshot(previous)
+            latest_check = market_clock.check(result, previous, now())
+            if latest_check["reason"]:
+                raise ValueError(latest_check["reason"])
+            result["quality"] = latest_check
             save(DATA / "market.json", result)
             if "09:30" <= result["asof"][11:16] < "13:00":
                 morning = intranews.market(result)
@@ -149,11 +218,14 @@ def sync(key):
             rows = indicators.pull(feeds[key])
             if not rows or not store.import_rows(rows):
                 raise ValueError("empty feed")
+            generation = time.time_ns()
         state[key] = {"status": "同步成功", "at": now().strftime("%m-%d %H:%M:%S")}
     except Exception as error:
         state[key] = {"status": "更新失败", "error": type(error).__name__}
     finally:
         locks[key].release()
+    if state[key]["status"] == "同步成功":
+        publish_market()
 
 
 def refresh():
@@ -163,8 +235,12 @@ def refresh():
 def schedule():
     last_sync = float("-inf")
     next_archive_check = 0
+    calendar_day = None
     while True:
         tick = time.monotonic()
+        if calendar_day != now().date():
+            calendar_day = now().date()
+            pool.submit(refresh_calendar)
         if tick - last_sync >= sync_seconds():
             refresh()
             last_sync = tick
@@ -474,7 +550,7 @@ def short_market(force=False):
         return result
 
 
-def dashboard(selected=None):
+def build_dashboard(selected=None):
     snap = cache()
     rows = store.all_rows()
     imported = len(rows)
@@ -499,6 +575,8 @@ def dashboard(selected=None):
         present = {r["code"] for r in rows if r["date"] == day}
         universe = [dict(code=r["code"], name=r.get("name")) for r in universe if r["code"] in present]
     stocks = engine.screen(rows, universe, dates) if day else []
+    for stock in stocks:
+        stock["divergence"] = watcher.divergence(stock)
     return dict(
         snap,
         version=VERSION,
@@ -531,6 +609,37 @@ def dashboard(selected=None):
             for key in ("dark", "gs", "activity")
         },
     )
+
+
+def current_view():
+    path = DATA / "market.json"
+    key = (path.stat().st_mtime_ns if path.exists() else 0, generation,
+           lab.job.get("done"), lab.job.get("running"))
+    return views.get(key, build_dashboard)
+
+
+def publish_market():
+    try:
+        full, _ = current_view()
+        monitor.scan(full, now())
+    except Exception as exc:
+        monitor.error = "本轮盯盘失败：" + type(exc).__name__
+
+
+def dashboard(selected=None, since=None):
+    if selected:
+        return build_dashboard(selected)
+    full, delta = current_view()
+    if since == full["revision"]:
+        response = dict(revision=since, base=since, changed={})
+    elif delta and since == delta["base"]:
+        response = delta
+    else:
+        response = full
+    dt = now()
+    return dict(response, feeds=state, trading=market_clock.trading(dt), calendar=market_clock.calendar(dt),
+                delay=market_clock.delay(full["asof"], dt), lastCheck=latest_check,
+                monitoring=monitor.config["enabled"], latestAlert=monitor.events[:1])
 
 
 def backtest(body):
@@ -570,10 +679,29 @@ def backtest(body):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def events(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        revision = self.headers.get("Last-Event-ID", "")
+        while True:
+            latest = views.wait(revision)
+            if latest and latest != revision:
+                revision = latest
+                data = f"id: {revision}\ndata: {revision}\n\n"
+            else:
+                data = ": heartbeat\n\n"
+            self.wfile.write(data.encode())
+            self.wfile.flush()
+
     def reply(self, data, status=200, mime="application/json"):
         if not isinstance(data, bytes):
-            data = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
+            data = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
         self.send_response(status)
+        if mime == "application/json" and len(data) >= 32768 and "gzip" in self.headers.get("Accept-Encoding", "").split(", "):
+            data = gzip.compress(data, compresslevel=1)
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Type", mime if mime.startswith("image/") else mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store" if "json" in mime else "no-cache")
@@ -583,6 +711,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def dispatch(self):
+        global generation
         host = self.headers.get("Host", "")
         if (
             host
@@ -600,7 +729,17 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("请求大小须在 32 MB 内")
             body = json.loads(self.rfile.read(size))
             if p == "/api/import":
-                return self.reply({"count": store.import_rows(body["rows"])})
+                count = store.import_rows(body["rows"])
+                generation = time.time_ns()
+                pool.submit(publish_market)
+                return self.reply({"count": count})
+            if p == "/api/update":
+                with upgrade_lock:
+                    return self.reply(updates.download(body["tag"], Path.home() / "Downloads"))
+            if p == "/api/monitor":
+                return self.reply(monitor.settings(body))
+            if p == "/api/calibration":
+                return self.reply(calibrate(body))
             if p == "/api/refresh":
                 futures.wait(refresh(), timeout=15)
                 return self.reply(dashboard(body.get("date")))
@@ -625,6 +764,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("未知研究操作")
         elif p == "/api/version":
             return self.reply({"name": "radar", "version": VERSION})
+        elif p == "/api/update":
+            return self.reply(check_updates("refresh" in parse_qs(route.query)))
+        elif p == "/api/events":
+            return self.events()
+        elif p == "/api/monitor":
+            full, _ = current_view()
+            return self.reply(monitor.status(full["stocks"]))
+        elif p == "/api/calibration":
+            return self.reply(calibration.report(load(sample_path, []), lab, cache()))
         elif p == "/api/appearance":
             return self.reply({"theme": system_appearance()})
         elif p == "/api/lab":
@@ -633,7 +781,8 @@ class Handler(BaseHTTPRequestHandler):
             params = {k: v[0] for k, v in parse_qs(route.query).items()}
             return self.reply((funds if p == "/api/funds" else pulse).query(params, DATA, live_ttl()))
         elif p == "/api/market":
-            return self.reply(dashboard(parse_qs(route.query).get("date", [None])[0]))
+            query = parse_qs(route.query)
+            return self.reply(dashboard(query.get("date", [None])[0], query.get("since", [None])[0]))
         elif p == "/api/session":
             return self.reply(session_report())
         elif p == "/api/session-news":
@@ -757,6 +906,7 @@ def windows_tray(server, url):
 
     def ready(icon):
         icon.visible = True
+        monitor.tray = icon
         if "--no-browser" not in sys.argv:
             webbrowser.open(url)
 

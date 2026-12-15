@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/lab.css" />
     <link rel="stylesheet" href="/recap.css" />
     <link rel="stylesheet" href="/watch.css" />
+    <link rel="stylesheet" href="/monitor.css" />
     <link rel="stylesheet" href="/theme.css" />
     <script src="/vue.global.prod.js"></script>
     <script src="/theme.js"></script>
@@ -24,7 +25,7 @@
         <div class="wrap bar">
           <button class="brand" @click="go(0)"><img src="/signal.png" width="32" height="32" alt="">资金雷达</button>
           <nav ref="topNav">
-            <button v-for="i in [0,4,1,2,3,5,6]" :key="i" :class="{active:!reading&&i===tab}" @click="i>=5?openView(['lab','funds'][i-5]):go(i)">
+            <button v-for="i in [0,4,9,1,2,3,5,6]" :key="i" :class="{active:!reading&&i===tab}" @click="i>=5?openView({5:'lab',6:'funds',9:'monitor'}[i]):go(i)">
               <i-c :n="tabs[i][1]"></i-c>{{tabs[i][0]}}
             </button>
             <button :class="{active:reading}" @click="openView('outlook')"><i-c n="BookOpen"></i-c>盘前研报</button>
@@ -34,14 +35,14 @@
           <div class="tools">
             <label class="theme-picker" :title="'颜色模式：'+modes[mode].label">
               <i-c :n="modes[mode].icon" :s="17"></i-c>
-              <span>颜色模式</span>{{modes[mode].label}}<i-c n="ChevronDown" :s="13"></i-c>
+              {{modes[mode].label}}<i-c n="ChevronDown" :s="13"></i-c>
               <select aria-label="颜色模式" v-model="mode">
                 <option v-for="(item,id) in modes" :value="id">{{item.label}}</option>
               </select>
             </label>
             <button title="提醒记录" aria-label="提醒记录" @click="panel='alerts'">
-              <i-c n="Bell" :s="19"></i-c><em v-if="alerts.length"></em></button
-            ><button class="connect" title="数据接入" @click="panel='data'"><i-c n="Database"></i-c>数据接入</button>
+              <i-c n="Bell" :s="19"></i-c><em v-if="alerts.length||data.latestAlert?.length"></em></button
+            ><button class="connect" title="数据接入" @click="panel='data'"><i-c n="Database" :s="15"></i-c>{{upgrade?.newer?'发现新版':'数据接入'}}</button>
           </div>
         </div>
       </header>
@@ -62,6 +63,7 @@
         @back="go(0)" @list="cloudList"></market-cloud>
       <close-review v-if="tab===7&&!code&&!reading&&!cloud" :auto="auto" @stock="detail" @index="indexDetail" @view="openView"></close-review>
       <session-news v-if="tab===8&&!code&&!reading&&!cloud" :auto="auto" @stock="detail" @index="indexDetail"></session-news>
+      <monitor-desk v-if="tab===9&&!code&&!reading&&!cloud" :market="data" :watchlist="watch" :auto="auto" @stock="detail" @saved="load()" @refresh="load(true)"></monitor-desk>
       <main class="wrap" :class="{'watch-page':tab===4}" v-if="tab<7&&!code&&!reading&&!cloud">
         <div class="title line">
           <button v-if="boardPage" @click="go(0)" title="返回市场总览"><i-c n="ChevronLeft"></i-c></button>
@@ -73,7 +75,7 @@
           <span class="status" :class="{live:fresh&&!selected}"
             ><b></b>{{selected?'历史指标':fresh?'盘中行情':data.asof?'行情快照':'暂无行情'}}</span
           >
-          <small v-if="data.asof">{{selected||data.asof}}</small>
+          <small v-if="data.asof">{{selected||data.asof}}<template v-if="!selected&&data.delay!=null"> · 延迟 {{data.delay}} 秒</template></small>
           <div class="push"></div>
           <label class="auto"><input type="checkbox" v-model="auto" /><span></span>自动刷新</label>
           <button class="box" @click="shortView&&data.asof?loadPools(true):load(true)" :disabled="loading||poolBusy" title="刷新数据">
@@ -81,6 +83,9 @@
           </button>
         </div>
         <div class="warning" v-if="error">{{error}}</div>
+        <div class="warning" v-if="!selected&&(data.lastCheck?.reason||data.feeds.quotes?.status==='更新失败'||data.delay>60)">
+          {{data.lastCheck?.reason|| (data.delay>60?'行情延迟超过 60 秒':'行情同步失败')}}，当前显示最近有效快照。
+        </div>
         <funds-center v-if="tab===6" ref="funds" :stocks="priced" :auto="auto" @stock="detail" @cloud="openFundCloud"></funds-center>
         <template v-else-if="shortView">
           <section class="summary-strip">
@@ -502,6 +507,26 @@
             </div>
             <div class="inner" v-if="panel==='data'">
               <h3>数据源状态</h3>
+              <div class="feed" v-if="data.calendar">
+                <b>{{data.calendar.day}} · {{data.calendar.phase}}</b>
+                <p>下一交易日 {{data.calendar.next}} · <a href="https://www.sse.com.cn/disclosure/dealinstruc/closed/" target="_blank" rel="noopener">上交所日历</a>
+                  <span v-if="!data.calendar.verified">（本年未核验，暂按工作日）</span></p>
+                <p v-if="data.lastCheck?.expected">最近采集 {{data.lastCheck.received}} / {{data.lastCheck.expected}} 只 · 覆盖率 {{data.lastCheck.coverage}}%{{data.lastCheck.cached?' · 沿用上次股票名录':''}}</p>
+                <p v-if="data.lastCheck?.reason" class="warning">{{data.lastCheck.reason}}，未替换快照</p>
+                <p v-if="data.delay!=null">最新报价延迟 {{data.delay}} 秒</p>
+              </div>
+              <div class="feed">
+                <div class="line"><b>版本更新</b><div class="push"></div>
+                  <button class="box" @click="checkVersion(true)" :disabled="upgradeBusy"><i-c n="RefreshCw"></i-c>检查更新</button>
+                </div>
+                <p>{{upgrade?.error || (upgrade?.latest ? (upgrade.newer?'发现新版 ':'最新发布 ')+upgrade.latest : '正在检查…')}}</p>
+                <div class="line" v-if="upgrade?.tags&&upgrade.package">
+                  <select aria-label="安装包版本" v-model="upgradeTag" :disabled="upgradeBusy"><option v-for="tag in upgrade.tags">{{tag}}</option></select>
+                  <button class="box" @click="downloadVersion" :disabled="upgradeBusy"><i-c n="Download"></i-c>下载安装包</button>
+                </div>
+                <p v-if="upgradeNote" style="overflow-wrap:anywhere">{{upgradeNote}}</p>
+                <a href="https://github.com/szneilsun/a-stock-radar/releases" target="_blank" rel="noopener">全部版本与安装说明</a>
+              </div>
               <p v-if="data.formula">本地公式 · 待核验　沪深 {{data.formula.count}} 只。使用日线量价计算，非真实隐藏订单。GS 暂按上穿 G、下穿 S。</p>
               <div class="feed" v-for="(label,key) in {quotes:'普通行情',dark:'暗盘资金',gs:'决策先锋'}">
                 <div class="line">
@@ -539,9 +564,11 @@
                 <div class="push"></div>
                 <button v-if="alerts.length" @click="alerts=[]">清空记录</button>
               </div>
-              <p>页面打开且同步更新时，记录自选股新出现的 G / S 信号、暗盘由负转正和活跃度上穿 6。</p>
+              <button class="box" @click="openView('monitor')"><i-c n="Bell"></i-c>智能盯盘 · {{data.monitoring?'后台运行中':'未开启'}}</button>
+              <p v-if="data.latestAlert?.length">最近提醒：{{data.latestAlert[0].name}} · {{data.latestAlert[0].detail}} · {{data.latestAlert[0].time}}</p>
+              <p v-if="!data.monitoring">页面打开且同步更新时，记录自选股新出现的 G / S 信号、暗盘由负转正和活跃度上穿 6。</p>
               <div class="feed" v-for="a in alerts">{{a}}</div>
-              <empty v-if="!alerts.length" text="暂无新提醒" action="查看自选" @data="go(4)"></empty>
+              <empty v-if="!alerts.length&&!data.latestAlert?.length" text="暂无新提醒" action="查看自选" @data="go(4)"></empty>
             </div>
           </aside>
         </div>
@@ -738,6 +765,7 @@
     <script src="/lab.js"></script>
     <script src="/recap.js"></script>
     <script src="/session.js"></script>
+    <script src="/monitor.js"></script>
     <script src="/watch.js"></script>
     <script src="/app.js"></script>
   </body>
