@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,27 +8,47 @@ import funds
 
 
 class WatchFlows(unittest.TestCase):
-    @patch.object(funds, "_sina_snapshot", (0, {}))
-    @patch("funds._sina_series")
-    @patch("funds._sina")
-    def test_verified_main_only_and_shared_ranking(self, ranking, series):
-        quote = dict(r0_net="0", inamount="90", outamount="70", r0_ratio="0")
-        ranking.return_value = {"sh688072": quote, "sh688347": dict(quote, r0_net="12", r0_ratio="0.1")}
-        tick = dict(time="2026-12-15 15:00", inflow=90, outflow=70, rate=0, net=20)
-        series.return_value = dict(items=[tick])
+    @patch("funds._series")
+    def test_main_uses_eastmoney_minute(self, series):
+        series.return_value = dict(items=[dict(time="2026-12-15 15:00", main=0)], at="2026-12-15 15:00")
         with TemporaryDirectory() as folder:
-            def fetch(code):
-                return funds.query(dict(kind="main", code=code, refresh="1"), Path(folder), 30)
+            result = funds.query(dict(kind="main", code="300502"), Path(folder), 30)
+        series.assert_called_once_with("minute", "300502")
+        self.assertEqual(result["source"], "东方财富")
+        self.assertEqual(result["items"][0]["main"], 0)
 
-            first = fetch("688072")
-            self.assertEqual(first["items"], [dict(time=tick["time"], main=0)])
-            self.assertEqual(first["source"], "新浪财经")
-            self.assertEqual(fetch("688347")["items"], [])
-            tick["rate"] = 10
-            self.assertEqual(fetch("688347")["items"][0]["main"], 12)
-            tick["inflow"] = 99
-            self.assertTrue(fetch("688347")["stale"])
-            ranking.assert_called_once_with("stocks", watch=True)
+    @patch("funds._series", side_effect=OSError("offline"))
+    def test_failure_never_uses_sina_cache(self, series):
+        for version in ("v2", "v3"):
+            with self.subTest(version=version), TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / "funds").mkdir()
+                cached = dict(kind="history", source="新浪财经", items=[dict(time="2026-12-15", main=12)])
+                (root / "funds" / f"{version}-history300502.json").write_text(json.dumps(cached))
+                result = funds.query(dict(kind="history", code="300502"), root, 30)
+                self.assertEqual(result["source"], "东方财富")
+                self.assertEqual(result["items"], [])
+                self.assertTrue(result["unavailable"])
+
+    @patch("funds._series", side_effect=OSError("offline"))
+    def test_same_source_cache_is_marked_stale(self, series):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "funds").mkdir()
+            cached = dict(kind="history", source="东方财富", items=[dict(time="2026-12-15", main=12)])
+            (root / "funds" / "v3-history300502.json").write_text(json.dumps(cached))
+            result = funds.query(dict(kind="history", code="300502", refresh="1"), root, 30)
+            self.assertTrue(result["stale"])
+            self.assertEqual(result["items"], cached["items"])
+
+    @patch("funds._ranking", side_effect=OSError("offline"))
+    def test_rankings_fail_closed(self, ranking):
+        with TemporaryDirectory() as folder:
+            for kind in ("stocks", "industry", "concept"):
+                result = funds.query(dict(kind=kind), Path(folder), 30)
+                self.assertEqual(result["items"], [])
+                self.assertEqual(result["source"], "东方财富")
+                self.assertTrue(result["unavailable"])
 
     @patch("funds._east")
     def test_batch_uses_each_exchange_timestamp_and_yuan(self, east):
