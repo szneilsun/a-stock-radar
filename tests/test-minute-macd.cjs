@@ -24,11 +24,12 @@ for (const dark of [false, true]) {
     const points = Array.from({length:count}, (_,i) => ({time:slots[i], price:77 + Math.sin(i / 18), avg:77, volume:100+i}));
     const option = minuteOption({points, previous:76});
     assert.equal(option.grid.length, 3);
+    assert.deepEqual(Array.from(option.grid, ({top,height}) => [top,height]), [[14,202],[264,68],[400,150]]);
     assert.equal(option.xAxis[2].axisLabel.show, true);
     assert.equal(option.series.length, 6);
     assert.equal(option.series[3].data.filter(Boolean).length, count);
     assert.match(option.tooltip.formatter([{dataIndex:count-1}]), /MACDFS.*\nDIF/s);
-    const chart = echarts.init(null, null, {renderer:'svg', ssr:true, width:1200, height:502});
+    const chart = echarts.init(null, null, {renderer:'svg', ssr:true, width:1200, height:590});
     chart.setOption(option);
     const svg = chart.renderToSVGString();
     assert.ok(svg.includes('MACDFS(12,26,9)'));

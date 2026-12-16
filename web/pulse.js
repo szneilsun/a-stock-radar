@@ -102,6 +102,9 @@ const pulseDesk = {
       if (!['pct', 'move', 'net'].includes(key)) return '';
       return v > 0 ? 'up' : v < 0 ? 'down' : '';
     },
+    stockTone(row) {
+      return this.tone('pct', this.quotes.get(row.code)?.pct ?? row.pct);
+    },
     value(key, v) {
       if (v == null || v === '') return '—';
       if (key === 'side') return v === 'BUY' ? '买榜' : '卖榜';
@@ -143,8 +146,9 @@ const pulseDesk = {
       <table><thead><tr><th v-for="(label,k) in fields[kind]" :class="{left:['name','reason'].includes(k)}">{{label}}</th></tr></thead>
       <tbody><tr v-for="r in visible">
         <td v-for="(_,k) in fields[kind]" :class="[tone(k,r[k]),{left:['name','reason'].includes(k),'pulse-wrap':k==='reason'||(selection&&k==='name')}]">
-          <button v-if="k==='name'&&!selection" @click="$emit('stock',r.code)"><b>{{r.name||r.code}}</b><small v-if="r.name">{{r.code}}</small></button>
+          <button v-if="k==='name'&&!selection" @click="$emit('stock',r.code)"><b :class="stockTone(r)">{{r.name||r.code}}</b><small v-if="r.name">{{r.code}}</small></button>
           <button v-else-if="k==='seats'" @click="switchView('seats',r)">席位<i-c n="ChevronRight" :s="14"></i-c></button>
+          <span v-else-if="k==='name'"><b :class="stockTone(r)">{{r.name||r.code}}</b></span>
           <template v-else>{{value(k,r[k])}}</template>
         </td>
       </tr></tbody></table>

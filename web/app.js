@@ -244,13 +244,13 @@ function minuteOption({ points, previous }) {
     },
     grid: [
       { top: 14, height: 202 },
-      { top: 254, height: 68 },
-      { top: 374, height: 150 },
+      { top: 264, height: 68 },
+      { top: 400, height: 150 },
     ].map((g) => ({ ...g, left: 51, right: 49 })),
     title: [
-      { text: '成交量（手）', top: 226, left: 0, textStyle: { fontSize: 11, color: '#758396' } },
+      { text: '成交量（手）', top: 230, left: 0, textStyle: { fontSize: 11, color: '#758396' } },
       {
-        text: 'MACDFS(12,26,9)', top: 338, left: 0,
+        text: 'MACDFS(12,26,9)', top: 354, left: 0,
         subtext: latestMacd
           ? `{dif|DIF ${macdNum(latestMacd.dif)}}  {dea|DEA ${macdNum(latestMacd.dea)}}  {macd|MACD ${macdNum(latestMacd.macd)}}`
           : '',
@@ -958,8 +958,8 @@ const app = createApp({
       const deaColor = darkTheme.value ? '#cb9bff' : '#8550c8';
       // Panel IDs stay stable even when optional panels are hidden.
       const axes = [0, 1, ...(this.showMacd ? [2] : []), ...(this.showSignals ? [3, 4] : [])];
-      const heights = [390, 98, 128, 94, 108];
-      const gaps = this.narrowChart ? [6, 30, 48, 70, 50] : [6, 30, 32, 32, 32];
+      const heights = [390, 98, 128, 144, 108];
+      const gaps = this.narrowChart ? [8, 38, 56, 78, 58] : [8, 38, 44, 44, 44];
       let bottom = 0;
       const zoom = {
         xAxisIndex: axes.map((_, i) => i),

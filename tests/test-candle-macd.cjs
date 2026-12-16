@@ -21,6 +21,9 @@ for (const mode of ['day','week','month','year']) for(const showSignals of [fals
   assert.equal(opt.grid.length, showSignals?5:3);
   assert.equal(opt.series.find(s=>s.name==='MACD').xAxisIndex,2);
   assert.equal(opt.xAxis.at(-1).axisLabel.show,true);
+  if (showSignals) assert.equal(opt.grid.at(-2).height,144);
+  for (let i=1;i<opt.grid.length;i++)
+    assert.ok(opt.grid[i].top >= opt.grid[i-1].top + opt.grid[i-1].height + 38);
   const expected=ctx.calc(bars.map(b=>({price:b.close}))).at(-1);
   assert.equal(opt.series.find(s=>s.name==='DIF').data.at(-1),expected.dif);
   assert.equal(opt.series.find(s=>s.name==='DIF').data.length,bars.length);
@@ -30,7 +33,8 @@ for (const mode of ['day','week','month','year']) for(const showSignals of [fals
     assert.ok(opt.yAxis[4].max({max:1})>6);
     assert.ok(opt.yAxis[4].max({max:12})>12);
   }
-  const chart=echarts.init(null,null,{renderer:'svg',ssr:true,width:1200,height:showSignals?1080:758});
+  const chartHeight = Math.ceil(opt.grid.at(-1).top + opt.grid.at(-1).height + 58);
+  const chart=echarts.init(null,null,{renderer:'svg',ssr:true,width:1200,height:chartHeight});
   chart.setOption(opt);
   const svg=chart.renderToSVGString();
   assert.ok(svg.includes('<path'));
