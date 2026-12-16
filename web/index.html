@@ -46,7 +46,8 @@
               <div v-if="globalSearchOpen" class="global-search-menu">
                 <small v-if="!globalQuery.trim()">支持 A股 / 港股名称、代码（如 00700、00700.HK）；拼音首字母仅 A股</small>
                 <small v-if="hkSearchBusy">港股索引加载中…</small><small v-else-if="hkSearchError">港股索引暂不可用，可输入五位代码跳转；重新聚焦可重试。</small>
-                <div id="global-stock-results" role="listbox" aria-label="个股搜索结果">
+                <small v-if="globalResults.length" role="status">共 {{globalResults.length}} 条匹配结果，可滚动查看</small>
+                <div ref="globalSearchResults" id="global-stock-results" role="listbox" aria-label="个股搜索结果">
                   <button v-for="(row,i) in globalResults" :key="row.code" :id="'global-stock-'+i" role="option" :aria-selected="i===globalSearchIndex"
                     :class="{selected:i===globalSearchIndex}" @mousedown.prevent @click="chooseGlobalStock(row.code)" @mouseenter="globalSearchIndex=i">
                     <span><b>{{row.name}}</b><small>{{row.code}}{{row.market==='HK'?' · 港股':' · A股'}}</small></span><span :class="tone(row.pct)">{{pct(row.pct)}}</span>

@@ -488,7 +488,7 @@ const app = createApp({
       };
       return (hkOnly ? hk : this.listedStocks.concat(hk)).filter((row) => row.market === 'HK'
         ? (row.code + ' ' + row.name).toLowerCase().includes(q) : stockMatch(row, q))
-        .sort((a, b) => rank(a) - rank(b) || a.code.localeCompare(b.code)).slice(0, 8);
+        .sort((a, b) => rank(a) - rank(b) || a.code.localeCompare(b.code));
     },
     globalDirectCode() {
       const q = this.globalQuery.trim().toLowerCase().replace(/^hk/, '').replace(/\.hk$/, '');
@@ -1266,6 +1266,9 @@ const app = createApp({
         const step = event.key === 'ArrowDown' ? 1 : -1;
         this.globalSearchIndex = count ? (this.globalSearchIndex + (this.globalSearchOpen ? step : 0) + count) % count : 0;
         this.globalSearchOpen = true;
+        this.$nextTick(() => {
+          this.$refs.globalSearchResults?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});
+        });
       } else if (event.key === 'Enter') {
         event.preventDefault();
         this.chooseGlobalStock(this.globalResults[this.globalSearchIndex]?.code || this.globalDirectCode);

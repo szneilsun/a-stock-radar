@@ -262,6 +262,11 @@ header {
   background: var(--surface);
   box-shadow: 0 10px 28px #0003;
 }
+.global-search-menu [role="listbox"] {
+  max-height: min(384px, 55vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .global-search-menu > small {
   display: block;
   padding: 10px;
