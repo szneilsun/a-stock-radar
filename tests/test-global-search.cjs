@@ -52,8 +52,13 @@ state.leaveGlobalSearch({currentTarget:{contains:()=>false},relatedTarget:null})
 assert.equal(state.globalSearchOpen,false);
 const html=fs.readFileSync(require.resolve('../web/index.html'),'utf8');
 assert.match(html,/i in \[0,4,9,1,2,3,5\]/);
-assert.match(html,/i===1&&tab===6/);
-assert.match(html,/v-if="tab===1\|\|tab===6"/);
+assert.match(html,/i===0&&tab===6/);
+assert.match(html,/v-if="\(!tab&&!boardPage\)\|\|tab===6"/);
+assert.ok(!html.includes('aria-label="暗盘资金模块"'));
+assert.match(html,/tabs\[tab===6\?0:tab\]/);
+const marketTabs = html.slice(html.indexOf('aria-label="市场总览模块"'), html.indexOf('<span class="status"'));
+assert.ok(marketTabs.indexOf('>大盘</button>') < marketTabs.indexOf('>短线</button>'));
+assert.ok(marketTabs.indexOf('>短线</button>') < marketTabs.indexOf('>资金中心</button>'));
 assert.ok(html.indexOf('class="global-search"')<html.indexOf('class="theme-picker"'));
 const vue = vm.createContext({});
 vm.runInContext(fs.readFileSync(require.resolve('../web/vue.global.prod.js'),'utf8'),vue);
