@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const source = fs.readFileSync(require.resolve('../web/app.js'), 'utf8');
-const ctx = vm.createContext({ Vue: { shallowRef: (value) => ({value}) } });
+const ctx = vm.createContext({ location:{hash:''}, Vue: { shallowRef: (value) => ({value}) } });
 vm.runInContext(source.slice(0, source.indexOf('const red =')), ctx);
 vm.runInContext("initials.value = {'300502':'xys','600000':'pfyh','920001':'jygf'}", ctx);
 const computedStart = source.indexOf('    globalResults()');
@@ -14,6 +14,7 @@ const methods = vm.runInContext('({' + source.slice(methodsStart, methodsEnd) + 
 const state = {
   data: {stocks:[{code:'300502',name:'新易盛'},{code:'600000',name:'浦发银行'}],listingExtra:[{code:'920001',name:'金源股份'}]},
   q:'not matched',tab:4,sector:'unrelated',watch:[],globalQuery:'',globalSearchIndex:0,globalSearchOpen:true,
+  openHongKongStock(code){ctx.location.hash='#/hongkong/'+code},
   $refs: {globalSearchInput:{blur(){}}},detail(code){this.opened=code},...methods,
 };
 for (const [name, get] of Object.entries(computed)) Object.defineProperty(state, name, {get:()=>get.call(state)});
@@ -21,6 +22,14 @@ for (const [query, expected] of [['300502','300502'],['新易','300502'],['XYS',
   state.globalQuery=query;
   assert.equal(state.globalResults[0]?.code,expected,query);
 }
+state.hkSearchItems = [{code:'00700',name:'腾讯控股'},{code:'00005',name:'汇丰控股'}];
+for (const query of ['腾讯','00700','HK00700','00700.HK']) {
+  state.globalQuery=query; assert.equal(state.globalResults[0]?.code,'00700',query);
+}
+state.chooseGlobalStock('00700'); assert.equal(ctx.location.hash,'#/hongkong/00700');
+state.globalQuery='09988.HK'; assert.equal(state.globalDirectCode,'09988');
+state.globalSearchKey({key:'Enter',preventDefault(){}}); assert.equal(ctx.location.hash,'#/hongkong/09988');
+state.hkSearchItems=[];
 state.globalQuery='';
 assert.equal(state.globalResults.length,0);
 state.globalQuery='不存在';

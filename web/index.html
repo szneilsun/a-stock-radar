@@ -41,14 +41,15 @@
                 <input ref="globalSearchInput" v-model="globalQuery" type="search" placeholder="名称 / 代码 / 拼音缩写" aria-label="搜索个股代码、名称或拼音首字母"
                   role="combobox" aria-autocomplete="list" aria-controls="global-stock-results" :aria-expanded="globalSearchOpen"
                   :aria-activedescendant="globalSearchOpen&&globalResults.length?'global-stock-'+globalSearchIndex:undefined"
-                  autocomplete="off" @focus="globalSearchOpen=true" @input="globalSearchIndex=0;globalSearchOpen=true" @keydown="globalSearchKey" />
+                  autocomplete="off" @focus="globalSearchOpen=true;loadHkSearch()" @input="globalSearchIndex=0;globalSearchOpen=true" @keydown="globalSearchKey" />
               </div>
               <div v-if="globalSearchOpen" class="global-search-menu">
-                <small v-if="!globalQuery.trim()">输入代码、名称或拼音首字母</small>
+                <small v-if="!globalQuery.trim()">支持 A股 / 港股名称、代码（如 00700、00700.HK）；拼音首字母仅 A股</small>
+                <small v-if="hkSearchBusy">港股索引加载中…</small><small v-else-if="hkSearchError">港股索引暂不可用，可输入五位代码跳转；重新聚焦可重试。</small>
                 <div id="global-stock-results" role="listbox" aria-label="个股搜索结果">
                   <button v-for="(row,i) in globalResults" :key="row.code" :id="'global-stock-'+i" role="option" :aria-selected="i===globalSearchIndex"
                     :class="{selected:i===globalSearchIndex}" @mousedown.prevent @click="chooseGlobalStock(row.code)" @mouseenter="globalSearchIndex=i">
-                    <span><b>{{row.name}}</b><small>{{row.code}}</small></span><span :class="tone(row.pct)">{{pct(row.pct)}}</span>
+                    <span><b>{{row.name}}</b><small>{{row.code}}{{row.market==='HK'?' · 港股':' · A股'}}</small></span><span :class="tone(row.pct)">{{pct(row.pct)}}</span>
                   </button>
                 </div>
                 <small v-if="globalQuery.trim()&&!globalResults.length">{{globalDirectCode?'按回车查看 '+globalDirectCode:'未找到匹配股票，请检查代码或名称'}}</small>
@@ -86,29 +87,31 @@
       <session-news v-if="tab===8&&!code&&!reading&&!cloud" :auto="auto" @stock="detail" @index="indexDetail"></session-news>
       <monitor-desk v-if="tab===9&&!code&&!reading&&!cloud" :market="data" :watchlist="watch" :auto="auto" @stock="detail" @saved="load()" @refresh="load(true)"></monitor-desk>
       <main class="wrap" :class="{'watch-page':tab===4}" v-if="tab<7&&!code&&!reading&&!cloud">
-        <div class="title line">
+        <div class="title line" v-if="!hongKong||!hkSelectedCode">
           <button v-if="boardPage" @click="go(0)" title="返回市场总览"><i-c n="ChevronLeft"></i-c></button>
           <h1>{{boardPage?boards[board]:tabs[tab===6?0:tab][0]}}</h1>
           <div class="segments market-tabs" v-if="(!tab&&!boardPage)||tab===6" aria-label="市场总览模块">
-            <button :class="{on:tab===0&&!shortView}" :aria-pressed="tab===0&&!shortView" @click="go(0)">大盘</button>
+            <button :class="{on:tab===0&&!shortView&&!hongKong}" :aria-pressed="tab===0&&!shortView&&!hongKong" @click="go(0)">大盘</button>
             <button :class="{on:tab===0&&shortView}" :aria-pressed="tab===0&&shortView" @click="openView('short')">短线</button>
+            <button :class="{on:hongKong}" :aria-pressed="hongKong" @click="openView('hongkong')">港股</button>
             <button :class="{on:tab===6}" :aria-pressed="tab===6" @click="openView('funds')">资金中心</button>
           </div>
-          <span class="status" :class="{live:fresh&&!selected}"
+          <span v-if="!hongKong" class="status" :class="{live:fresh&&!selected}"
             ><b></b>{{selected?'历史指标':fresh?'盘中行情':data.asof?'行情快照':'暂无行情'}}</span
           >
-          <small v-if="data.asof">{{selected||data.asof}}<template v-if="!selected&&data.delay!=null"> · 延迟 {{data.delay}} 秒</template></small>
+          <small v-if="!hongKong&&data.asof">{{selected||data.asof}}<template v-if="!selected&&data.delay!=null"> · 延迟 {{data.delay}} 秒</template></small>
           <div class="push"></div>
           <label class="auto"><input type="checkbox" v-model="auto" /><span></span>自动刷新</label>
           <button class="box" @click="shortView&&data.asof?loadPools(true):load(true)" :disabled="loading||poolBusy" title="刷新数据">
             <i-c :class="{spin:loading||poolBusy}" n="RefreshCw"></i-c><span>刷新</span>
           </button>
         </div>
-        <div class="warning" v-if="error">{{error}}</div>
-        <div class="warning" v-if="!selected&&(data.lastCheck?.reason||data.feeds.quotes?.status==='更新失败'||data.delay>60)">
+        <div class="warning" v-if="!hongKong&&error">{{error}}</div>
+        <div class="warning" v-if="!hongKong&&!selected&&(data.lastCheck?.reason||data.feeds.quotes?.status==='更新失败'||data.delay>60)">
           {{data.lastCheck?.reason|| (data.delay>60?'行情延迟超过 60 秒':'行情同步失败')}}，当前显示最近有效快照。
         </div>
-        <funds-center v-if="tab===6" ref="funds" :stocks="priced" :auto="auto" @stock="detail" @cloud="openFundCloud"></funds-center>
+        <hongkong-market v-if="hongKong" ref="hongkong" :auto="auto" :initial-code="hkSelectedCode" @quotes="hkSearchItems=$event" @stock="openHongKongStock" @back="backHongKong"></hongkong-market>
+        <funds-center v-else-if="tab===6" ref="funds" :stocks="priced" :auto="auto" @stock="detail" @cloud="openFundCloud"></funds-center>
         <template v-else-if="shortView">
           <section class="summary-strip">
             <div class="cap line flex">
@@ -806,6 +809,7 @@
     <script src="/cloud-deps.js"></script>
     <script src="/cloud.js"></script>
     <script src="/market.js"></script>
+    <script src="/hongkong.js"></script>
     <script src="/f10.js"></script>
     <script src="/funds.js"></script>
     <script src="/pulse.js"></script>

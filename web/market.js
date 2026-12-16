@@ -1,6 +1,8 @@
 const marketViews = {
   data: () => ({
     shortView: false,
+    hongKong: false,
+    hkSelectedCode: '',
     pools: [],
     reasons: {},
     poolError: '',
@@ -145,6 +147,17 @@ const marketViews = {
     },
   },
   methods: {
+    openHongKongStock(code) {
+      if (location.hash === '#/hongkong/' + code) return this.$refs.hongkong?.loadDetail(code);
+      const fromHkList = location.hash === '#/hongkong' || (this.hongKong && !!history.state?.fromHkList);
+      history.replaceState({ ...history.state, scroll: window.scrollY }, '', location.href);
+      history.pushState({ fromHkList }, '', '#/hongkong/' + code);
+      this.route();
+    },
+    backHongKong() {
+      if (history.state?.fromHkList) history.back();
+      else { location.hash = '#/hongkong'; }
+    },
     boardName(n) {
       return n < 0 ? '板数待核' : n === 1 ? '首板' : n + ' 板';
     },
@@ -153,6 +166,9 @@ const marketViews = {
     },
     routeMarket() {
       this.calendar = false;
+      const hkRoute = location.hash.match(/^#\/hongkong(?:\/(\d{5}))?$/);
+      this.hongKong = !!hkRoute;
+      this.hkSelectedCode = hkRoute?.[1] || '';
       this.shortView = location.hash === '#/short';
       const cloud = location.hash.match(/^#\/cloud(?:\/([^/]+))?$/);
       this.externalCloud = location.hash === '#/cloud/a/all' || location.hash === '#/cloud/hk/capital';
@@ -167,7 +183,7 @@ const marketViews = {
       }
       const report = location.hash.match(/^#\/outlook(?:\/(\d{4}-\d{2}-\d{2}))?$/);
       this.reading = !!report;
-      const path = location.hash.slice(2);
+      const path = this.hongKong ? 'hongkong' : location.hash.slice(2);
       if (path === 'watch') {
         if (this.tab !== 4) {
           this.q = this.sector = this.concept = '';
@@ -185,7 +201,7 @@ const marketViews = {
         document.title = '自选监控 · 资金雷达';
         return;
       }
-      const channels = { funds: 6, recap: 7, session: 8, monitor: 9 };
+      const channels = { hongkong: 0, funds: 6, recap: 7, session: 8, monitor: 9 };
       if (Object.hasOwn(this.labTabs, path) || Object.hasOwn(channels, path)) {
         this.tab = channels[path] ?? 5;
         if (this.tab === 5) this.labMode = path;
@@ -193,7 +209,7 @@ const marketViews = {
           this.selected = '';
           this.load();
         }
-        document.title = this.tabs[this.tab][0] + ' · 资金雷达';
+        document.title = (this.hongKong ? '港股市场' : this.tabs[this.tab][0]) + ' · 资金雷达';
         return;
       }
       if (!path && this.tab >= 4) this.tab = 0;

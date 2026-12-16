@@ -2199,3 +2199,32 @@ code {
   .tablebar .board-select,
   .tablebar .sector-select { appearance: auto; background-image: none; }
 }
+
+/* HK uses the same index cards, visuals, tablebar and pager as the A-share overview. */
+.hk-market .idx { min-width: 0; }
+.hk-index-time { display: block; color: var(--mute); font-size: 11px; margin-top: 8px; }
+.hk-market .tablebar { flex-wrap: wrap; }
+.hk-market td.left { white-space: nowrap; }
+.hk-market td.left b { font-size: 14px; }
+.hk-market th button { margin-left: auto; }
+.hk-market th.left button { margin-left: 0; }
+.hk-market footer { line-height: 1.8; }
+@media (max-width: 580px) {
+  .hk-market .hk-indices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hk-index-time { font-size: 10px; white-space: normal; }
+  .hk-market .tablebar .search { flex: 1 1 150px; }
+}
+
+.hk-index-chart { width: 40%; min-width: 0; margin-left: auto; }
+.hk-index-chart .spark { width: 100%; height: 62px; }
+.hk-chart-date { display: block; color: var(--mute); font-size: 10px; text-align: right; }
+.hk-detail .stock-nav a { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+.hk-detail .hk-quote-meta { gap: 8px 24px; color: var(--mute); }
+.hk-detail .hk-adjust-note { color: var(--mute); font-size: 12px; }
+.hk-detail-chart { height: 590px; }
+.hk-detail .ma-key { min-height: 27px; }
+.hk-detail .hk-minute-key span::before { display: none; }
+.hk-chart-empty { min-height: 220px; display: grid; place-items: center; color: var(--mute); }
+@media (max-width: 700px) { .hk-market .hk-indices { grid-template-columns: repeat(2,minmax(0,1fr)); } .hk-index-chart { width: 35%; } .hk-detail-chart { height: 430px; } }
+
+.hk-detail .listing-meta .connect-badge { color: var(--accent); background: var(--soft); border-color: var(--accent); }

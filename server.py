@@ -31,6 +31,7 @@ import watcher
 import limits
 import pulse
 import quotes
+import hongkong
 import recap
 import research
 import simulation
@@ -806,6 +807,11 @@ class Handler(BaseHTTPRequestHandler):
         elif p in ("/api/funds", "/api/pulse"):
             params = {k: v[0] for k, v in parse_qs(route.query).items()}
             return self.reply((funds if p == "/api/funds" else pulse).query(params, DATA, live_ttl()))
+        elif p == "/api/hongkong/detail":
+            params = parse_qs(route.query)
+            return self.reply(hongkong.detail(DATA, params.get("code", [""])[0], "refresh" in params))
+        elif p == "/api/hongkong":
+            return self.reply(hongkong.query(DATA, "refresh" in parse_qs(route.query)))
         elif p == "/api/market":
             query = parse_qs(route.query)
             return self.reply(dashboard(query.get("date", [None])[0], query.get("since", [None])[0]))
