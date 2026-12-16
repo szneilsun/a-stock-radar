@@ -118,6 +118,7 @@ const hongKongMarket = {
         xAxis:{...axis,type:'category',data:points.map(p=>p.time),boundaryGap:false,show:!compact},
         yAxis:{...axis,scale:true,show:!compact},
         series:[{type:'line',data:points.map(p=>p.price),showSymbol:false,lineStyle:{width:compact?1.5:2,color},itemStyle:{color},
+          areaStyle:compact?{color:{type:'linear',x:0,y:0,x2:0,y2:1,colorStops:[{offset:0,color:color+'26'},{offset:1,color:color+'00'}]}}:undefined,
           markLine: !compact && previous>0 ? {silent:true,symbol:'none',data:[{yAxis:previous}],label:{formatter:'昨收 {c}'},lineStyle:{color:gray,type:'dashed'}} : undefined}]};
     },
     async refresh(force = false) {
@@ -195,13 +196,12 @@ const hongKongMarket = {
       <template v-else>
       <div class="warning" v-if="error||result.stale||result.directoryStale">{{error|| (result.stale?result.message:'股票名录更新失败，暂用已缓存名录。')}}</div>
       <div class="indices hk-indices">
-        <section class="idx" v-for="r in result.indices" :key="r.code">
+        <section class="idx" v-for="r in result.indices" :key="r.code" :title="'行情时间：'+(r.asof||'—')+' · 分时日期：'+(r.minute?.date||'—')+(r.minute?.stale?' · 缓存':'')">
           <div><div class="idxname">{{r.name}} <small>{{r.code}}</small></div>
             <strong :class="tone(r.pct)">{{value(r,'price')}}</strong>
             <div class="quote" :class="tone(r.pct)"><i-c :n="r.pct>=0?'ArrowUpRight':'ArrowDownRight'" :s="16"></i-c>{{signed(r.change)}}<b>{{pct(r.pct)}}</b></div>
-            <small class="hk-index-time">{{r.asof}}</small>
           </div>
-          <div class="hk-index-chart"><chart v-if="r.minute?.points?.length" class="spark" :option="lineChart(r.minute,true)"></chart><small v-else class="spark-wait">分时暂不可用</small><small class="hk-chart-date">{{r.minute?.date||''}}{{r.minute?.stale?' · 缓存':''}}</small></div>
+          <div class="hk-index-chart"><chart v-if="r.minute?.points?.length" class="spark" :option="lineChart(r.minute,true)"></chart><small v-else class="spark-wait">分时暂不可用</small></div>
         </section>
         <section class="idx hk-coverage"><div><div class="idxname">港股市场 <small>股票柜台</small></div>
           <strong>{{result.total??'—'}}</strong><div class="quote">可用报价 {{result.quoted??'—'}} · 无报价 {{result.items.filter(r=>r.missing).length}}</div>
