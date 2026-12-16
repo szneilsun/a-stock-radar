@@ -127,7 +127,7 @@ header {
     gap: 12px;
   }
 }
-@media (min-width: 851px) and (max-width: 1439px) {
+@media (min-width: 851px) and (max-width: 1650px) {
   .bar nav button svg {
     display: none;
   }
@@ -188,4 +188,127 @@ header {
   .theme-picker {
     gap: 4px;
   }
+}
+
+/* Keep stock lookup available across all views without using table filters. */
+header {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+}
+.bar {
+  gap: 20px;
+}
+.bar .brand,
+.bar .tools {
+  flex-shrink: 0;
+}
+.bar nav {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.bar nav button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.global-search {
+  position: relative;
+  width: clamp(145px, 11vw, 190px);
+  color: var(--ink);
+}
+.global-search-field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--outline);
+  border-radius: 7px;
+  background: var(--canvas);
+}
+.global-search-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--soft);
+}
+.global-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.global-search input::placeholder {
+  color: var(--mute);
+}
+.global-search-menu {
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  width: 290px;
+  max-width: calc(100vw - 24px);
+  padding: 6px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px #0003;
+}
+.global-search-menu > small {
+  display: block;
+  padding: 10px;
+  color: var(--mute);
+}
+.global-search-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 5px;
+  text-align: left;
+  color: var(--ink);
+}
+.global-search-menu button.selected {
+  background: var(--soft);
+}
+.global-search-menu button small {
+  display: block;
+  color: var(--mute);
+  font-size: 12px;
+}
+@media (min-width: 851px) and (max-width: 1300px) {
+  .bar {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 0;
+    padding-top: 12px;
+  }
+  .bar nav {
+    flex: auto;
+    order: 3;
+    width: 100%;
+    height: 46px;
+    justify-content: space-between;
+  }
+  .global-search {
+    width: 210px;
+  }
+}
+@media (max-width: 850px) {
+  .bar { gap: 0; }
+  .bar nav { flex: auto; }
+}
+@media (max-width: 600px) {
+  .bar .tools {
+    width: 100%;
+    margin-top: 10px;
+    gap: 12px;
+  }
+  .global-search { flex: 1; min-width: 100px; }
+  .global-search-menu { right: auto; left: 0; }
 }

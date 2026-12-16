@@ -22,12 +22,12 @@
     <script src="/echarts.min.js"></script>
   </head>
   <body>
-    <div id="app" v-cloak @click="conceptOpen=false">
+    <div id="app" v-cloak @click="conceptOpen=false;globalSearchOpen=false">
       <header>
         <div class="wrap bar">
           <button class="brand" @click="go(0)"><img src="/signal.png" width="32" height="32" alt="">资金雷达</button>
           <nav ref="topNav">
-            <button v-for="i in [0,4,9,1,2,3,5,6]" :key="i" :class="{active:!reading&&i===tab}" @click="i>=5?openView({5:'lab',6:'funds',9:'monitor'}[i]):go(i)">
+            <button v-for="i in [0,4,9,1,2,3,5]" :key="i" :class="{active:!reading&&(i===tab||i===1&&tab===6)}" @click="i>=5?openView({5:'lab',6:'funds',9:'monitor'}[i]):go(i)">
               <i-c :n="tabs[i][1]"></i-c>{{tabs[i][0]}}
             </button>
             <button :class="{active:reading}" @click="openView('outlook')"><i-c n="BookOpen"></i-c>盘前研报</button>
@@ -35,6 +35,25 @@
             <button :class="{active:tab===7}" @click="openView('recap')"><i-c n="Clock3"></i-c>盘后复盘</button>
           </nav>
           <div class="tools">
+            <div class="global-search" @click.stop @focusout="leaveGlobalSearch">
+              <div class="global-search-field">
+                <i-c n="Search" :s="16"></i-c>
+                <input ref="globalSearchInput" v-model="globalQuery" type="search" placeholder="搜索个股" aria-label="搜索个股代码、名称或拼音首字母"
+                  role="combobox" aria-autocomplete="list" aria-controls="global-stock-results" :aria-expanded="globalSearchOpen"
+                  :aria-activedescendant="globalSearchOpen&&globalResults.length?'global-stock-'+globalSearchIndex:undefined"
+                  autocomplete="off" @focus="globalSearchOpen=true" @input="globalSearchIndex=0;globalSearchOpen=true" @keydown="globalSearchKey" />
+              </div>
+              <div v-if="globalSearchOpen" class="global-search-menu">
+                <small v-if="!globalQuery.trim()">输入代码、名称或拼音首字母</small>
+                <div id="global-stock-results" role="listbox" aria-label="个股搜索结果">
+                  <button v-for="(row,i) in globalResults" :key="row.code" :id="'global-stock-'+i" role="option" :aria-selected="i===globalSearchIndex"
+                    :class="{selected:i===globalSearchIndex}" @mousedown.prevent @click="chooseGlobalStock(row.code)" @mouseenter="globalSearchIndex=i">
+                    <span><b>{{row.name}}</b><small>{{row.code}}</small></span><span :class="tone(row.pct)">{{pct(row.pct)}}</span>
+                  </button>
+                </div>
+                <small v-if="globalQuery.trim()&&!globalResults.length">{{globalDirectCode?'按回车查看 '+globalDirectCode:'未找到匹配股票，请检查代码或名称'}}</small>
+              </div>
+            </div>
             <label class="theme-picker" :title="'颜色模式：'+modes[mode].label">
               <i-c :n="modes[mode].icon" :s="17"></i-c>
               {{modes[mode].label}}<i-c n="ChevronDown" :s="13"></i-c>
@@ -73,6 +92,10 @@
           <div class="segments market-tabs" v-if="!tab&&!boardPage">
             <button :class="{on:!shortView}" @click="go(0)">大盘</button>
             <button :class="{on:shortView}" @click="openView('short')">短线</button>
+          </div>
+          <div class="segments market-tabs" v-if="tab===1||tab===6" aria-label="暗盘资金模块">
+            <button :class="{on:tab===1}" :aria-pressed="tab===1" @click="go(1)">暗盘资金</button>
+            <button :class="{on:tab===6}" :aria-pressed="tab===6" @click="openView('funds')">资金中心</button>
           </div>
           <span class="status" :class="{live:fresh&&!selected}"
             ><b></b>{{selected?'历史指标':fresh?'盘中行情':data.asof?'行情快照':'暂无行情'}}</span

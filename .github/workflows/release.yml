@@ -25,6 +25,7 @@ jobs:
       - run: node tests/test-index-spark.cjs
       - run: node tests/test-candle-macd.cjs
       - run: node tests/test-market-timer.cjs
+      - run: node tests/test-global-search.cjs
       - run: node tests/test-pulse-colors.cjs
       - name: Build standalone EXE
         run: |

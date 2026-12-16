@@ -1,0 +1,63 @@
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const source = fs.readFileSync(require.resolve('../web/app.js'), 'utf8');
+const ctx = vm.createContext({ Vue: { shallowRef: (value) => ({value}) } });
+vm.runInContext(source.slice(0, source.indexOf('const red =')), ctx);
+vm.runInContext("initials.value = {'300502':'xys','600000':'pfyh','920001':'jygf'}", ctx);
+const computedStart = source.indexOf('    globalResults()');
+const computedEnd = source.indexOf('    boardStocks()', computedStart);
+const methodsStart = source.indexOf('    chooseGlobalStock(');
+const methodsEnd = source.indexOf('    tone,', methodsStart);
+const computed = vm.runInContext('({' + source.slice(computedStart, computedEnd) + '})', ctx);
+const methods = vm.runInContext('({' + source.slice(methodsStart, methodsEnd) + '})', ctx);
+const state = {
+  data: {stocks:[{code:'300502',name:'新易盛'},{code:'600000',name:'浦发银行'}],listingExtra:[{code:'920001',name:'金源股份'}]},
+  q:'not matched',tab:4,sector:'unrelated',watch:[],globalQuery:'',globalSearchIndex:0,globalSearchOpen:true,
+  $refs: {globalSearchInput:{blur(){}}},detail(code){this.opened=code},...methods,
+};
+for (const [name, get] of Object.entries(computed)) Object.defineProperty(state, name, {get:()=>get.call(state)});
+for (const [query, expected] of [['300502','300502'],['新易','300502'],['XYS','300502'],[' yh ', '600000'],['金源','920001']]) {
+  state.globalQuery=query;
+  assert.equal(state.globalResults[0]?.code,expected,query);
+}
+state.globalQuery='';
+assert.equal(state.globalResults.length,0);
+state.globalQuery='不存在';
+assert.equal(state.globalResults.length,0);
+const event = key => ({key,preventDefault(){},stopPropagation(){this.stopped=true}});
+state.globalQuery='300502';
+state.globalSearchKey({...event('Enter'),isComposing:true});
+assert.equal(state.opened,undefined);
+state.globalSearchKey(event('Enter'));
+assert.equal(state.opened,'300502');
+assert.equal(state.globalSearchOpen,false);
+assert.equal(state.globalQuery,'');
+state.globalQuery='688123';
+state.globalSearchKey(event('Enter'));
+assert.equal(state.opened,'688123');
+state.globalQuery='999999';
+assert.equal(state.globalDirectCode,'');
+state.globalQuery='0'; state.globalSearchOpen=true; state.globalSearchIndex=0;
+assert.equal(state.globalResults.length,3);
+state.globalSearchKey(event('ArrowUp'));
+assert.equal(state.globalSearchIndex,2);
+state.globalSearchKey(event('ArrowDown'));
+assert.equal(state.globalSearchIndex,0);
+const esc=event('Escape'); state.globalSearchKey(esc);
+assert.equal(esc.stopped,true);
+assert.equal(state.globalSearchOpen,false);
+state.globalSearchOpen=true;
+state.leaveGlobalSearch({currentTarget:{contains:()=>false},relatedTarget:null});
+assert.equal(state.globalSearchOpen,false);
+const html=fs.readFileSync(require.resolve('../web/index.html'),'utf8');
+assert.match(html,/i in \[0,4,9,1,2,3,5\]/);
+assert.match(html,/i===1&&tab===6/);
+assert.match(html,/v-if="tab===1\|\|tab===6"/);
+assert.ok(html.indexOf('class="global-search"')<html.indexOf('class="theme-picker"'));
+const vue = vm.createContext({});
+vm.runInContext(fs.readFileSync(require.resolve('../web/vue.global.prod.js'),'utf8'),vue);
+const errors=[];
+vue.Vue.compile(html.slice(html.indexOf('<div id="app"'),html.indexOf('<script',html.indexOf('<body>'))), {decodeEntities:s=>s,onError:e=>errors.push(e.message)});
+assert.deepEqual(errors,[]);
+console.log('PASS: global code/name/initials lookup, independent filters, keyboard, direct codes, navigation and Vue template');

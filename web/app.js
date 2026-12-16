@@ -383,6 +383,9 @@ const app = createApp({
     ],
     data: { stocks: [], indices: [], rules: {}, strategies: {}, feeds: {}, last: {} },
     tab: 0,
+    globalQuery: '',
+    globalSearchOpen: false,
+    globalSearchIndex: 0,
     labMode: 'lab',
     labTabs: { lab: '组合回测', signals: '信号统计', paper: '模拟交易', archive: '历史数据库' },
     cloudColor: 'pct',
@@ -470,6 +473,20 @@ const app = createApp({
     formulaSyncBusy: false,
   }),
   computed: {
+    globalResults() {
+      const q = this.globalQuery.trim().toLowerCase();
+      if (!q) return [];
+      const rank = (row) => {
+        const values = [row.code, row.name, initials.value[row.code]].map((v) => String(v || '').toLowerCase());
+        return values.some((v) => v === q) ? 0 : values.some((v) => v.startsWith(q)) ? 1 : 2;
+      };
+      return this.listedStocks.filter((row) => stockMatch(row, q))
+        .sort((a, b) => rank(a) - rank(b) || a.code.localeCompare(b.code)).slice(0, 8);
+    },
+    globalDirectCode() {
+      const q = this.globalQuery.trim();
+      return /^(?:(?:00|30|60|68)\d{4}|920\d{3})$/.test(q) ? q : '';
+    },
     listedStocks() {
       return this.data.stocks.concat(this.data.listingExtra || []);
     },
@@ -1205,6 +1222,35 @@ const app = createApp({
     },
   },
   methods: {
+    chooseGlobalStock(code) {
+      if (!code) return;
+      this.globalSearchOpen = false;
+      this.globalQuery = '';
+      this.globalSearchIndex = 0;
+      this.$refs.globalSearchInput?.blur();
+      this.detail(code);
+    },
+    leaveGlobalSearch(event) {
+      if (!event.currentTarget.contains(event.relatedTarget)) this.globalSearchOpen = false;
+    },
+    globalSearchKey(event) {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.globalSearchOpen = false;
+        this.$refs.globalSearchInput?.blur();
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const count = this.globalResults.length;
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        this.globalSearchIndex = count ? (this.globalSearchIndex + (this.globalSearchOpen ? step : 0) + count) % count : 0;
+        this.globalSearchOpen = true;
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        this.chooseGlobalStock(this.globalResults[this.globalSearchIndex]?.code || this.globalDirectCode);
+      }
+    },
     tone,
     num,
     signed,
@@ -1304,6 +1350,7 @@ const app = createApp({
       window.scrollTo(0, 0);
     },
     close() {
+      this.globalSearchOpen = false;
       this.panel = '';
       this.conceptOpen = false;
     },
