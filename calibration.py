@@ -108,4 +108,4 @@ def report(rows, archive, snap):
         for row in rows:
             computed, baseline = calculate(row, db, sessions, recent, archive)
             records.append(dict(reference=row, local=computed, baseline=baseline))
-    return dict(records=records, formula="本地估算 v2", fields=METRICS)
+    return dict(records=records, formula="本地估算 v3", fields=METRICS)

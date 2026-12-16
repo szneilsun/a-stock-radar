@@ -32,14 +32,27 @@ class LocalSignals(unittest.TestCase):
         self.assertIsNone(formulas.point(dict(bar(0), amount=None), 10)["dark"])
         self.assertIsNone(formulas.point(bar(0), None)["activity"])
 
-    def test_estimate_symmetry_and_damping(self):
+    def test_estimate_weak_move_damping(self):
         up = dict(bar(0, 11), amount=2_500_000_000)
         base = formulas.estimate_dark(up, 10)
         self.assertAlmostEqual(formulas.estimate_dark(dict(up, close=9), 10), -base)
-        self.assertAlmostEqual(formulas.estimate_dark(dict(up, amount=4*up["amount"]), 10), 2*base)
         self.assertAlmostEqual(formulas.estimate_dark(up, None), base)
         self.assertLess(formulas.estimate_dark(bar(0, 10.01), 10), formulas.hxf_dark(bar(0, 10.01)))
         self.assertIsNone(formulas.estimate_dark(dict(up, high=10), 10))
+
+    def test_inflow_turnover_threshold(self):
+        cases = (
+            (11, 2_750_000_000, 2_750_000_000),
+            (11, 3_000_000_000, 3_000_000_000),
+            (11, 12_000_000_000, 6_000_000_000),
+            (9, 10_000_000_000, -5_000_000_000),
+        )
+        for close, amount, signed_effective_amount in cases:
+            with self.subTest(close=close, amount=amount):
+                quote = dict(bar(0, close), amount=amount)
+                self.assertAlmostEqual(
+                    formulas.estimate_dark(quote, 10), signed_effective_amount * 1.3 / 22.7, places=6
+                )
 
     def test_gs_and_no_future_values(self):
         bars = [bar(i) for i in range(50)] + [dict(bar(50, 12), high=12.2)]

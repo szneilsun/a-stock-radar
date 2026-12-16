@@ -43,9 +43,10 @@ def estimate_dark(b, prev):
     move = max(-span, min(span, c - base))
     # Keep the candle body dominant and cap the overnight gap at one range.
     pressure = (6 * (c - o) + 3 * ((c - low) - (h - c)) + move) / 10
-    # Attenuate weak moves and grow sublinearly above CNY 2.5bn turnover.
+    # Retain weak-move damping and relax turnover compression for inflows.
     strength = min(1, abs(pressure) / (0.015 * base))
-    effective = amount if amount <= 2_500_000_000 else sqrt(amount * 2_500_000_000)
+    turnover_threshold = 3_000_000_000 if pressure > 0 else 2_500_000_000
+    effective = amount if amount <= turnover_threshold else sqrt(amount * turnover_threshold)
     return effective * strength * pressure / (6 * span - abs(pressure))
 
 
