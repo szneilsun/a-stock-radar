@@ -215,7 +215,7 @@ header {
 }
 .global-search {
   position: relative;
-  width: clamp(145px, 11vw, 190px);
+  width: 210px;
   color: var(--ink);
 }
 .global-search-field {
@@ -226,7 +226,11 @@ header {
   padding: 0 10px;
   border: 1px solid var(--outline);
   border-radius: 7px;
-  background: var(--canvas);
+  background: var(--surface);
+}
+.global-search-field > svg {
+  flex-shrink: 0;
+  color: var(--mute);
 }
 .global-search-field:focus-within {
   border-color: var(--accent);

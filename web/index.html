@@ -38,7 +38,7 @@
             <div class="global-search" @click.stop @focusout="leaveGlobalSearch">
               <div class="global-search-field">
                 <i-c n="Search" :s="16"></i-c>
-                <input ref="globalSearchInput" v-model="globalQuery" type="search" placeholder="搜索个股" aria-label="搜索个股代码、名称或拼音首字母"
+                <input ref="globalSearchInput" v-model="globalQuery" type="search" placeholder="名称 / 代码 / 拼音缩写" aria-label="搜索个股代码、名称或拼音首字母"
                   role="combobox" aria-autocomplete="list" aria-controls="global-stock-results" :aria-expanded="globalSearchOpen"
                   :aria-activedescendant="globalSearchOpen&&globalResults.length?'global-stock-'+globalSearchIndex:undefined"
                   autocomplete="off" @focus="globalSearchOpen=true" @input="globalSearchIndex=0;globalSearchOpen=true" @keydown="globalSearchKey" />

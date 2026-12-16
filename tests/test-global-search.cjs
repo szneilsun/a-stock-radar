@@ -60,6 +60,12 @@ const marketTabs = html.slice(html.indexOf('aria-label="市场总览模块"'), h
 assert.ok(marketTabs.indexOf('>大盘</button>') < marketTabs.indexOf('>短线</button>'));
 assert.ok(marketTabs.indexOf('>短线</button>') < marketTabs.indexOf('>资金中心</button>'));
 assert.ok(html.indexOf('class="global-search"')<html.indexOf('class="theme-picker"'));
+const searchInput = html.match(/<input ref="globalSearchInput"[\s\S]*?\/>/)[0];
+assert.match(searchInput, /placeholder="名称 \/ 代码 \/ 拼音缩写"/);
+const css = fs.readFileSync(require.resolve('../web/theme.css'),'utf8');
+assert.match(css, /\.global-search\s*\{[^}]*width: 210px;/);
+assert.match(css, /\.global-search-field\s*\{[^}]*background: var\(--surface\);/);
+assert.match(css, /\.global-search-field > svg\s*\{[^}]*flex-shrink: 0;/);
 const connect = html.match(/<button class="connect"[\s\S]*?<\/button>/)[0];
 assert.match(connect, /:aria-label=/);
 assert.match(connect, /:title=/);
