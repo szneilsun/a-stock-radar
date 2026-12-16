@@ -162,7 +162,7 @@ const usMarket = {
             <div class="plot">
               <div v-if="chartMode==='minute'&&detailPoint" class="minute-key hk-minute-key"><span :class="tone(detailQuote.pct)">分时价 {{detailPoint.price.toFixed(3)}}</span><span>昨收 {{value({previous:detailData.minute.previous},'previous')}}</span><small>{{detailData.minute.date}} {{detailPoint.time}}</small></div>
               <div v-else-if="chartMode==='daily'&&detailBar" class="ma-key"><span>{{detailBar.date}}</span><span v-for="[key,label] in [['open','开'],['high','高'],['low','低'],['close','收']]">{{label}} {{value(detailBar,key)}}</span><small>· 源站 OHLC</small></div>
-              <p class="warning" v-if="(chartMode==='minute'?detailData.minute:detailData.daily)?.stale">{{(chartMode==='minute'?detailData.minute:detailData.daily)?.message}}</p>
+              <p class="warning" v-if="(chartMode==='minute'?detailData.minute:detailData.daily)?.stale">{{(chartMode==='minute'?detailData.minute:detailData.daily)?.message}} {{(chartMode==='minute'?detailData.minute:detailData.daily)?.error||''}}</p>
               <chart v-if="detailHasChart" class="hk-detail-chart" :option="detailChart"></chart><p v-else class="hk-chart-empty">暂无可用图表数据，请稍后刷新。</p>
             </div>
           </section>
@@ -170,7 +170,7 @@ const usMarket = {
         <footer v-if="detailData"><a v-if="detailData.minute.sourceUrl" :href="detailData.minute.sourceUrl" target="_blank" rel="noopener">查看分时原始数据（1分钟）</a><br>{{detailData.source}} · {{detailData.message}}<br>分时与报价可能不同步，请以各自时间为准；{{detailQuote.instrumentType==='index'?'指数按点位展示':'美元计价'}}；仅常规交易时段价格，不展示盘前盘后价格。仅供本地研究。</footer>
       </div>
       <template v-else>
-      <div class="warning" v-if="error||result.stale||result.directoryStale">{{error|| (result.stale?result.message:'股票名录更新失败，暂用已缓存名录。')}}</div>
+      <div class="warning" v-if="error||result.stale||result.directoryStale">{{error|| (result.stale?result.message:'股票名录更新失败，暂用已缓存名录。')}} {{result.stale?result.error||'':''}}</div>
       <div class="indices hk-indices">
         <a class="idx" v-for="r in result.indices" :key="r.code" :href="'#/usmarket/index/'+r.code.slice(1)" @click.prevent="$emit('stock',r.code)" :aria-label="'查看指数详情 '+r.name">
           <div><div class="idxname">{{r.name}} <small>{{r.code}}</small></div>
@@ -232,8 +232,8 @@ const usMarket = {
         </div>
       </section>
       <footer>{{result.source||'Nasdaq 官方目录和筛选行情 · Yahoo Finance 图表'}} · 最近抓取 {{result.at||'—'}} · {{result.message||'首次加载正在同步，请稍候。'}}<br>
-        仅 Nasdaq / NYSE 股票与 ADR（含中概股），不含 ETF、OTC、优先股、权证、单位和债券；公开目录不能保证实时完整。行业分类来自 Nasdaq，缺失分类保留“未分类”。<br>
-        美元计价；市值按股票条目相加，未做发行人去重，不代表全美股总市值。热力图面积按市值、颜色按有效涨跌幅等权平均（非官方行业指数）。批量源无可靠成交额及逐股成交时间，因此不展示成交额、换手率。个股分时及源站日K（拆股处理以源站为准）时间为美东 EST/EDT；不提供暗盘、资金流和 GS 指标。仅供研究。</footer>
+        仅 Nasdaq / NYSE 股票与 ADR（含中概股），不含 ETF、OTC、优先股、权证、单位和债券；公开目录不能保证实时完整。行业分类沿用有效的 Nasdaq 缓存，备用源不提供行业时保留“未分类”。<br>
+        美元计价；市值按股票条目相加，未做发行人去重，不代表全美股总市值。热力图面积按市值、颜色按有效涨跌幅等权平均（非官方行业指数）。不展示成交额、换手率；腾讯备用源报价时间为美东 ET，Nasdaq 列表时间为抓取时间。个股分时及源站日K（拆股处理以源站为准）时间为美东 EST/EDT；不提供暗盘、资金流和 GS 指标。仅供研究。</footer>
       </template>
     </div>`,
 };
