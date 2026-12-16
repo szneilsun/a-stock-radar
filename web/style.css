@@ -2228,3 +2228,38 @@ code {
 @media (max-width: 700px) { .hk-market .hk-indices { grid-template-columns: repeat(2,minmax(0,1fr)); } .hk-index-chart { width: 35%; } .hk-detail-chart { height: 430px; } }
 
 .hk-detail .listing-meta .connect-badge { color: var(--accent); background: var(--soft); border-color: var(--accent); }
+
+/* Keep the heading/status together, like the watchlist heading. Market tabs
+   get their own row before they can squeeze the title into vertical text. */
+.title-summary { min-width: 0; }
+.title-summary h1,
+.title-summary .status,
+.title-summary > small { white-space: nowrap; }
+@media (max-width: 1100px) {
+  .title:has(.market-tabs) { flex-wrap: wrap; padding-block: 14px; }
+  .title:has(.market-tabs) .title-summary { flex: 1; }
+  .title:has(.market-tabs) > .push { display: none; }
+  .title:has(.market-tabs) .market-tabs { order: 2; width: 100%; }
+  .title:has(.market-tabs) .market-tabs button { flex: 1; width: auto; min-width: 0; }
+  .title:has(.market-tabs) .title-summary .status { display: flex; }
+  .title:has(.market-tabs) .title-summary > small { display: block; }
+}
+@media (max-width: 600px) {
+  .title-summary { gap: 8px; }
+  .title-summary > small { font-size: 10px; }
+  .title:has(.market-tabs) .market-tabs { gap: 2px; }
+  .title:has(.market-tabs) .market-tabs button { font-size: 14px; }
+}
+@media (max-width: 359px) {
+  .title:has(.market-tabs) .title-summary > small { display: none; }
+}
+
+/* The global mobile .spark uses absolute positioning for A-share cards.
+   HK/US cards have their own chart container: never overlay the quote. */
+.hk-index-chart .spark { position: relative; inset: auto; }
+@media (max-width: 850px) {
+  .hk-market .hk-indices .idx { flex-direction: column; align-items: stretch; }
+  .hk-market .hk-indices .idx > div { min-width: 0; }
+  .hk-market .hk-index-chart { width: 100%; margin: 10px 0 0; }
+  .hk-market .hk-chart-date { white-space: normal; overflow-wrap: anywhere; }
+}

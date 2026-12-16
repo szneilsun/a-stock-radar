@@ -91,7 +91,13 @@
       <main class="wrap" :class="{'watch-page':tab===4}" v-if="tab<7&&!code&&!reading&&!cloud">
         <div class="title line" v-if="(!hongKong||!hkSelectedCode)&&(!usMarketView||!usSelectedCode)">
           <button v-if="boardPage" @click="go(0)" title="返回市场总览"><i-c n="ChevronLeft"></i-c></button>
-          <h1>{{boardPage?boards[board]:tabs[tab===6?0:tab][0]}}</h1>
+          <div class="title-summary line">
+            <h1>{{boardPage?boards[board]:tabs[tab===6?0:tab][0]}}</h1>
+            <span v-if="!usMarketView&&!hongKong" class="status" :class="{live:fresh&&!selected}"
+              ><b></b>{{selected?'历史指标':fresh?'盘中行情':data.asof?'行情快照':'暂无行情'}}</span
+            >
+            <small v-if="!usMarketView&&!hongKong&&data.asof">{{selected||data.asof}}<template v-if="!selected&&data.delay!=null"> · 延迟 {{data.delay}} 秒</template></small>
+          </div>
           <div class="segments market-tabs" v-if="(!tab&&!boardPage)||tab===6" aria-label="市场总览模块">
             <button :class="{on:tab===0&&!shortView&&!hongKong&&!usMarketView}" :aria-pressed="tab===0&&!shortView&&!hongKong&&!usMarketView" @click="go(0)">大盘</button>
             <button :class="{on:tab===0&&shortView}" :aria-pressed="tab===0&&shortView" @click="openView('short')">短线</button>
@@ -99,10 +105,6 @@
             <button :class="{on:usMarketView}" :aria-pressed="usMarketView" @click="openView('usmarket')">美股</button>
             <button :class="{on:tab===6}" :aria-pressed="tab===6" @click="openView('funds')">资金中心</button>
           </div>
-          <span v-if="!usMarketView&&!hongKong" class="status" :class="{live:fresh&&!selected}"
-            ><b></b>{{selected?'历史指标':fresh?'盘中行情':data.asof?'行情快照':'暂无行情'}}</span
-          >
-          <small v-if="!usMarketView&&!hongKong&&data.asof">{{selected||data.asof}}<template v-if="!selected&&data.delay!=null"> · 延迟 {{data.delay}} 秒</template></small>
           <div class="push"></div>
           <label class="auto"><input type="checkbox" v-model="auto" /><span></span>自动刷新</label>
           <button class="box" @click="shortView&&data.asof?loadPools(true):load(true)" :disabled="loading||poolBusy" title="刷新数据">
