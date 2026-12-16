@@ -137,6 +137,23 @@ const watchViews = {
       this.chooseConcept(name);
       this.page = 1;
     },
+    watchCanMove(code, direction) {
+      const visible = this.filtered.filter(row => this.watch.includes(row.code)).map(row => row.code);
+      const index = visible.indexOf(code);
+      return index >= 0 && index + direction >= 0 && index + direction < visible.length;
+    },
+    moveWatch(code, direction) {
+      const visible = this.filtered.filter(row => this.watch.includes(row.code)).map(row => row.code);
+      const index = visible.indexOf(code);
+      const target = visible[index + direction];
+      if (index < 0 || !target) return;
+      const next = [...this.watch];
+      const from = next.indexOf(code);
+      const to = next.indexOf(target);
+      [next[from], next[to]] = [next[to], next[from]];
+      this.watch = next;
+      localStorage.radarWatch = JSON.stringify(next);
+    },
   },
   mounted() {
     this.watchTimer = marketTimer(() => {

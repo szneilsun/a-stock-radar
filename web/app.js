@@ -428,6 +428,7 @@ const app = createApp({
     strategy: 'triple',
     dir: -1,
     sort: 'amount',
+    watchManual: localStorage.radarWatchManual === 'true',
     page: 1,
     code: '',
     beijingQuote: null,
@@ -862,11 +863,24 @@ const app = createApp({
           stockMatch(r, this.q),
       );
       if (this.tab === 4) list = list.map((r) => this.watchQuote(r));
+      const manualWatchOrder = this.tab === 4 && this.watchManual
+        ? new Map(this.watch.map((code, index) => [code, index]))
+        : null;
       list.sort((a, b) => {
         if (this.q) {
           const q = this.q.toLowerCase();
           const priority = Number(initials.value[b.code] === q) - Number(initials.value[a.code] === q);
           if (priority) return priority;
+        }
+        if (manualWatchOrder) {
+          const aOrder = manualWatchOrder.get(a.code);
+          const bOrder = manualWatchOrder.get(b.code);
+          if (aOrder !== undefined || bOrder !== undefined) {
+            if (aOrder === undefined) return 1;
+            if (bOrder === undefined) return -1;
+            return aOrder - bOrder;
+          }
+          return 0;
         }
         let x = a[this.sort],
           y = b[this.sort];
@@ -1156,6 +1170,9 @@ const app = createApp({
     auto(v) {
       localStorage.auto = v;
     },
+    watchManual(v) {
+      localStorage.radarWatchManual = v;
+    },
     q() {
       this.page = 1;
     },
@@ -1370,6 +1387,7 @@ const app = createApp({
         this.strategy = Object.keys(this.data.strategies).find((i) => this.data.strategies[i] === c) || 'triple';
     },
     sortBy(k) {
+      if (this.tab === 4) this.watchManual = false;
       this.dir = this.sort === k ? -this.dir : -1;
       this.sort = k;
       this.page = 1;

@@ -344,6 +344,9 @@
           <div class="cap line flex tablebar">
             <div v-if="tab===4" class="watch-tabs">
               <button v-for="(label,id) in {stocks:'个股',topics:'题材'}" :aria-pressed="watchMode===id" @click="watchMode=id;q=concept='';page=1">{{label}}</button>
+              <button v-if="watchMode==='stocks'" class="watch-manual-toggle" :aria-pressed="watchManual" @click="watchManual=!watchManual" title="按自选列表顺序排列并显示移动按钮">
+                <i-c n="ArrowUpDown" :s="14"></i-c>{{watchManual?'完成排序':'手动排序'}}
+              </button>
             </div>
             <h2 v-else>{{['个股行情','暗盘排行','决策信号','入选股票'][tab]}}</h2>
             <small :title="!tab?'沪深北 A 股，含无成交股票；数量随列表筛选变化':''">{{tab===4&&watchMode==='topics'?watchTopics.length+' 个':filtered.length+' 只'}}</small>
@@ -411,8 +414,8 @@
                     <button>
                       {{tab===4&&col[0]==='name'?'名称/代码':col[1]}}<i-c
                         :s="13"
-                        :n="sort===col[0]?dir===1?'ArrowUp':'ArrowDown':'ArrowUpDown'"
-                        :class="{selected:sort===col[0]}"
+                        :n="!(tab===4&&watchManual)&&sort===col[0]?dir===1?'ArrowUp':'ArrowDown':'ArrowUpDown'"
+                        :class="{selected:!(tab===4&&watchManual)&&sort===col[0]}"
                       ></i-c>
                     </button>
                   </th>
@@ -425,9 +428,12 @@
                       <i-c n="Star" :class="{gold:watch.includes(r.code)}"></i-c>
                     </button>
                   </td>
-                  <td v-for="[key] in columns" :class="[color(r,key),{left:key==='name'}]"
+                  <td v-for="[key] in columns" :class="[color(r,key),{left:key==='name','watch-name-manual':tab===4&&key==='name'&&watchManual}]"
                     :title="key==='main'?r.mainTitle:['gs','activity'].includes(key)?r.gs_source:['dark','dark3','dark5'].includes(key)?r[key+'_source']||r.dark_source:undefined">
-                    <template v-if="key==='name'"><a :href="'#/stock/'+r.code" @click.prevent.stop="detail(r.code)"><b>{{r.name||r.code}}</b></a><small>{{r.code}}</small>
+                    <template v-if="key==='name'"><span v-if="watchManual&&tab===4" class="watch-move">
+                        <button :disabled="!watchCanMove(r.code,-1)" :aria-label="'上移 '+(r.name||r.code)" title="上移" @click.stop="moveWatch(r.code,-1)"><i-c n="ArrowUp" :s="13"></i-c></button>
+                        <button :disabled="!watchCanMove(r.code,1)" :aria-label="'下移 '+(r.name||r.code)" title="下移" @click.stop="moveWatch(r.code,1)"><i-c n="ArrowDown" :s="13"></i-c></button>
+                      </span><a :href="'#/stock/'+r.code" @click.prevent.stop="detail(r.code)"><b>{{r.name||r.code}}</b></a><small>{{r.code}}</small>
                       <button v-if="tab===4&&!r.code.startsWith('920')" class="watch-star" @click.stop="toggle(r.code)" :title="watch.includes(r.code)?'移出自选':'加入自选'">
                         <i-c n="Star" :s="14" :class="{gold:watch.includes(r.code)}"></i-c>
                       </button></template

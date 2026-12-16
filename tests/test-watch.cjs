@@ -8,6 +8,7 @@ const stock = {code, dark: 10};
 const rows = sessions.map((date, i) => ({date, dark: i, dark_time: '15:00:00'}));
 let items = [{code, main: 0, time: day + ' 14:00:00'}];
 let backup = [];
+const localStorage = {};
 const api = async path => {
   if (path.startsWith('funds?kind=main')) return {items: backup, source: '新浪财经'};
   if (path.startsWith('funds?kind=watch')) return {items, source: 'live'};
@@ -15,7 +16,7 @@ const api = async path => {
   if (path.startsWith('formulas')) return {rows};
   return {};
 };
-const views = vm.runInNewContext(fs.readFileSync(require.resolve('../web/watch.js'), 'utf8') + '\nwatchViews', {api});
+const views = vm.runInNewContext(fs.readFileSync(require.resolve('../web/watch.js'), 'utf8') + '\nwatchViews', {api, localStorage});
 const ctx = {...views.data(), ...views.methods, watchKey: 'active', watch: [code],
   data: {day, stocks: [stock], indices: [{sessions}]}};
 
@@ -42,4 +43,15 @@ const ctx = {...views.data(), ...views.methods, watchKey: 'active', watch: [code
   ctx.data.day = '2026-12-16';
   await ctx.loadWatchQuotes();
   assert.equal(ctx.watchQuote(stock).main, undefined);
+  const orderCtx = {...views.methods, watch: ['000001', '000002', '000003'], page: 2};
+  Object.defineProperty(orderCtx, 'filtered', {get() { return this.watch.map(code => ({code})); }});
+  assert.equal(orderCtx.watchCanMove('000001', -1), false);
+  assert.equal(orderCtx.watchCanMove('000002', -1), true);
+  orderCtx.moveWatch('000002', -1);
+  assert.equal(orderCtx.watch.join(','), '000002,000001,000003');
+  assert.equal(localStorage.radarWatch, '["000002","000001","000003"]');
+  assert.equal(orderCtx.page, 2);
+  assert.equal(orderCtx.watchCanMove('000002', -1), false);
+  orderCtx.moveWatch('000002', 1);
+  assert.equal(orderCtx.watch.join(','), '000001,000002,000003');
 })();

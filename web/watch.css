@@ -54,6 +54,13 @@
   border-color: currentColor;
   font-weight: 600;
 }
+.watch-tabs .watch-manual-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  white-space: nowrap;
+}
 .watch-page .scroll {
   border-radius: 8px;
   border: 1px solid var(--edge);
@@ -115,6 +122,34 @@
   padding-right: 33px;
   line-height: 1.25;
 }
+.watch-page td.watch-name-manual {
+  width: 166px;
+  padding-left: 34px;
+}
+.watch-page .watch-move {
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+}
+.watch-page .watch-move button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  color: var(--mute);
+}
+.watch-page .watch-move button:hover:not(:disabled) {
+  color: var(--accent);
+  background: var(--soft);
+}
+.watch-page .watch-move button:disabled {
+  opacity: .35;
+  cursor: default;
+}
 .watch-page .left small {
   display: block;
   margin: 2px 0 0;
@@ -159,6 +194,9 @@
   }
   .watch-page .left {
     width: 112px;
+  }
+  .watch-page td.watch-name-manual {
+    width: 152px;
   }
   .watch-page .watch-topics .left {
     white-space: normal;
