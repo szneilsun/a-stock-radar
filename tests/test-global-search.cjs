@@ -60,6 +60,11 @@ const marketTabs = html.slice(html.indexOf('aria-label="市场总览模块"'), h
 assert.ok(marketTabs.indexOf('>大盘</button>') < marketTabs.indexOf('>短线</button>'));
 assert.ok(marketTabs.indexOf('>短线</button>') < marketTabs.indexOf('>资金中心</button>'));
 assert.ok(html.indexOf('class="global-search"')<html.indexOf('class="theme-picker"'));
+const connect = html.match(/<button class="connect"[\s\S]*?<\/button>/)[0];
+assert.match(connect, /:aria-label=/);
+assert.match(connect, /:title=/);
+assert.match(connect, /<em v-if="upgrade\?\.newer">/);
+assert.ok(!connect.includes('{{'), 'header data access is icon-only');
 const vue = vm.createContext({});
 vm.runInContext(fs.readFileSync(require.resolve('../web/vue.global.prod.js'),'utf8'),vue);
 const errors=[];

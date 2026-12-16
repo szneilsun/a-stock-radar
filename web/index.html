@@ -63,7 +63,7 @@
             </label>
             <button title="提醒记录" aria-label="提醒记录" @click="panel='alerts';load()">
               <i-c n="Bell" :s="19"></i-c><em v-if="alerts.length||data.latestAlert?.length"></em></button
-            ><button class="connect" title="数据接入" @click="panel='data'"><i-c n="Database" :s="15"></i-c>{{upgrade?.newer?'发现新版':'数据接入'}}</button>
+            ><button class="connect" :title="upgrade?.newer?'数据接入 · 发现新版':'数据接入'" :aria-label="upgrade?.newer?'数据接入 · 发现新版':'数据接入'" @click="panel='data'"><i-c n="Database" :s="18"></i-c><em v-if="upgrade?.newer"></em></button>
           </div>
         </div>
       </header>

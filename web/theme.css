@@ -312,3 +312,13 @@ header {
   .global-search { flex: 1; min-width: 100px; }
   .global-search-menu { right: auto; left: 0; }
 }
+
+/* Icon-only data access reserves header space for the full navigation labels. */
+.bar .connect {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+  flex-shrink: 0;
+}
