@@ -1446,9 +1446,11 @@ const app = createApp({
       this.candleCursor = this.zoomStart = this.zoomEnd = null;
       this.$refs.candleChart?.resetRange(n);
     },
-    readoutTop(index) {
-      const panel = this.candle.grid.at(index - 1);
-      return { top: `${panel.top + panel.height + 5}px` };
+    readoutPosition(seriesName) {
+      const { series, grid } = this.candle;
+      const { xAxisIndex } = series.find(s => s.name === seriesName);
+      const { top, left, right } = grid[xAxisIndex];
+      return { top: `${top}px`, left: `${left}px`, right: `${right}px` };
     },
     async switchChart(mode, refresh = false) {
       if (!refresh) this.candleCursor = this.zoomStart = this.zoomEnd = null;

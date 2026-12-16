@@ -688,23 +688,23 @@
                 <chart class="candles" ref="candleChart" :key="code+chartMode+adjust" :track-candle="true"
                   :style="{height:candleHeight+'px'}" :option="candle"
                   @cursor="candleCursor=$event" @range="zoomStart=$event.startValue;zoomEnd=$event.endValue"></chart>
-                <div class="k-readout" :style="readoutTop(1)">
+                <div class="k-readout" :style="readoutPosition('成交量（手）')">
                   <b>成交量</b><span>{{money(candleReadout.volume)}}手</span>
                 </div>
-                <div v-if="showMacd" class="k-readout" :style="readoutTop(2)">
+                <div v-if="showMacd" class="k-readout" :style="readoutPosition('MACD')">
                   <b>MACD(12,26,9)</b>
                   <span v-for="key in ['dif','dea','macd']" :style="{color:candle.series.find(s=>s.name===key.toUpperCase()).color}" :class="key==='macd'?tone(candleReadout.macd):''">
                     {{key.toUpperCase()}} {{candleReadout[key]?.toFixed(3)??'—'}}
                   </span>
                 </div>
                 <template v-if="showSignals">
-                  <div class="k-readout k-dark" :style="readoutTop(-2)">
+                  <div class="k-readout" :style="readoutPosition('暗盘资金')">
                     <b>暗盘资金</b>
                     <span v-for="(label,k) in {dark:'当日',dark3:'三日',dark5:'五日'}" :class="tone(candleReadout.row[k])">{{label}} {{format({main:candleReadout.row[k]},'main')}}</span>
                     <span class="k-cyan">资金威力值 {{signed(candleReadout.row.power)}}</span>
                     <span :class="tone(candleReadout.main)">主力净流入 {{format(candleReadout,'main')}}</span>
                   </div>
-                  <div class="k-readout" :style="readoutTop(-1)">
+                  <div class="k-readout" :style="readoutPosition('活跃度')">
                     <b>AI机构活跃度</b>
                     <span v-for="line in activityRefs" :style="{color:line.lineStyle.color}">{{line.name}} {{num(line.yAxis)}}</span>
                     <span class="k-cyan">活跃度 {{num(candleReadout.row.activity)}}</span>

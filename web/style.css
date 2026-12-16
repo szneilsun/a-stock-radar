@@ -1577,8 +1577,7 @@ code {
 .k-options input { margin: 0; accent-color: var(--accent); }
 .k-readout {
   position: absolute;
-  left: 4px;
-  right: 0;
+  transform: translateY(calc(-100% - 6px));
   line-height: 18px;
   pointer-events: none;
   font-variant-numeric: tabular-nums;
