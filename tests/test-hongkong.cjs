@@ -75,7 +75,7 @@ state.currency = 'CNY'; assert.equal(state.rows.length, 1);
 state.currency = ''; state.query = ''; state.board = 'GEM'; assert.equal(state.rows[0].code, '08001');
 assert.equal(state.value({}, 'price'), '—');
 const html = fs.readFileSync(require.resolve('../web/index.html'), 'utf8');
-assert.match(html, /hongkong-market v-if="hongKong"/);
+assert.match(html, /hongkong-market v-else-if="hongKong"/);
 assert.ok(html.indexOf('src="/hongkong.js"') < html.indexOf('src="/app.js"'));
 const source = fs.readFileSync(require.resolve('../web/market.js'), 'utf8');
 vm.runInContext(source + '\nthis.market=marketViews;', ctx);
@@ -97,3 +97,15 @@ route.backHongKong();assert.equal(ctx.history.wentBack,true);
 ctx.history.state={};ctx.location.hash='#/hongkong/02513';route.backHongKong();assert.equal(ctx.location.hash,'#/hongkong');
 assert.match(c.template,/v-if="detailQuote.stockConnect"/);
 assert.match(c.template, /\$emit\('stock',r.code\)/);
+
+assert.match(c.template,/港股热力图，查看全部/);
+assert.ok(c.template.includes("$emit('view','cloud/hk/all')"));
+assert.ok(!c.template.includes('<dialog'));
+for (const [hash,url,market] of [['#/cloud/hk/all','https://dpyt.org/hk','hk'],['#/cloud/us/all','https://dpyt.org/us','us'],['#/cloud/a/all','https://dpyt.org/a/all?period=day&size=marketCap','a']]) {
+  ctx.location.hash=hash; route.routeMarket();
+  assert.equal(route.externalCloud,true); assert.equal(route.cloud,true);
+  assert.equal(route.cloudUrl,url); assert.equal(route.cloudMarket,market);
+}
+assert.match(html,/@view="openView"><\/us-market>/);
+assert.match(html,/@view="openView"><\/hongkong-market>/);
+console.log('PASS: external HK/US heatmap routes, exact dpyt URLs and shared cloud viewer');

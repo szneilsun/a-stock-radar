@@ -383,6 +383,9 @@ const app = createApp({
     ],
     data: { stocks: [], indices: [], rules: {}, strategies: {}, feeds: {}, last: {} },
     tab: 0,
+    usSearchItems: [],
+    usSearchBusy: false,
+    usSearchError: false,
     hkSearchItems: [],
     hkSearchBusy: false,
     hkSearchError: false,
@@ -402,6 +405,7 @@ const app = createApp({
     indexScroll: 0,
     cloud: false,
     externalCloud: false,
+    cloudMarket: 'a',
     cloudUrl: '',
     cloudSector: '',
     cloudWeight: 'floatCap',
@@ -479,19 +483,22 @@ const app = createApp({
     globalResults() {
       const raw = this.globalQuery.trim().toLowerCase();
       const hkOnly = /^hk|\.hk$/.test(raw);
-      const q = raw.replace(/^hk/, '').replace(/\.hk$/, '');
+      const usOnly = /^us:/.test(raw);
+      const q = raw.replace(/^hk/, '').replace(/\.hk$/, '').replace(/^us:/, '');
       if (!q) return [];
       const hk = (this.hkSearchItems || []).map((r) => ({...r, market:'HK'}));
+      const us = (this.usSearchItems || []).map(r=>({...r,market:'US'}));
       const rank = (row) => {
-        const values = [row.code, row.name, row.market === 'HK' ? '' : initials.value[row.code]].map((v) => String(v || '').toLowerCase());
+        const values = [row.code, row.name, row.market === 'HK' || row.market === 'US' ? '' : initials.value[row.code]].map((v) => String(v || '').toLowerCase());
         return values.some((v) => v === q) ? 0 : values.some((v) => v.startsWith(q)) ? 1 : 2;
       };
-      return (hkOnly ? hk : this.listedStocks.concat(hk)).filter((row) => row.market === 'HK'
+      return (hkOnly ? hk : usOnly ? us : this.listedStocks.concat(hk, us)).filter((row) => row.market === 'HK' || row.market === 'US'
         ? (row.code + ' ' + row.name).toLowerCase().includes(q) : stockMatch(row, q))
         .sort((a, b) => rank(a) - rank(b) || a.code.localeCompare(b.code));
     },
     globalDirectCode() {
       const q = this.globalQuery.trim().toLowerCase().replace(/^hk/, '').replace(/\.hk$/, '');
+      if (/^(?:us:)?[a-z][a-z0-9.\-]{0,14}$/i.test(this.globalQuery.trim()) && !/^hk/i.test(this.globalQuery.trim())) return this.globalQuery.trim().replace(/^us:/i,'').toUpperCase();
       return /^(?:\d{5}|(?:(?:00|30|60|68)\d{4}|920\d{3}))$/.test(q) ? q : '';
     },
     listedStocks() {
@@ -1238,7 +1245,18 @@ const app = createApp({
       if (/^\d{5}$/.test(code)) {
         this.openHongKongStock(code);
       }
+      else if (/^[A-Z][A-Z0-9.\-]{0,14}$/.test(code)) this.openUSStock(code);
       else this.detail(code);
+    },
+    async loadUSSearch() {
+      if (this.usSearchBusy || this.usSearchItems.length) return;
+      this.usSearchBusy=true; this.usSearchError=false;
+      try {
+        const result=await fetchUSMarket();
+        this.usSearchItems=Vue.markRaw(result.items||[]);
+        this.usSearchError=!this.usSearchItems.length;
+      } catch {this.usSearchError=true;}
+      finally {this.usSearchBusy=false;}
     },
     async loadHkSearch() {
       if (this.hkSearchBusy || this.hkSearchItems.length) return;
@@ -1349,6 +1367,7 @@ const app = createApp({
       });
     },
     go(i) {
+      this.usMarketView = false;
       this.hongKong = false;
       if (i === 4) return this.openView('watch');
       this.close();
@@ -1763,6 +1782,7 @@ const app = createApp({
       finally { this.upgradeBusy = false; }
     },
     async load(force = false) {
+      if (force && this.usMarketView) return this.$refs.usmarket?.refresh(true);
       if (force && this.hongKong) return this.$refs.hongkong?.refresh(true);
       if (force && this.tab === 6) this.$refs.funds?.refresh(true);
       if (this.loading) {
@@ -2005,6 +2025,7 @@ app.component('market-cloud', marketCloud);
 app.component('stock-f10', stockF10);
 app.component('chip-panel', chipPanel);
 app.component('hongkong-market', hongKongMarket);
+app.component('us-market', usMarket);
 app.component('funds-center', fundsCenter);
 app.component('stock-funds', stockFunds);
 app.component('pulse-desk', pulseDesk);

@@ -15,6 +15,7 @@ const state = {
   data: {stocks:[{code:'300502',name:'新易盛'},{code:'600000',name:'浦发银行'}],listingExtra:[{code:'920001',name:'金源股份'}]},
   q:'not matched',tab:4,sector:'unrelated',watch:[],globalQuery:'',globalSearchIndex:0,globalSearchOpen:true,
   openHongKongStock(code){ctx.location.hash='#/hongkong/'+code},
+  openUSStock(code){ctx.location.hash='#/usmarket/'+code},
   $nextTick(fn){fn()},
   $refs: {globalSearchInput:{blur(){}}},detail(code){this.opened=code},...methods,
 };
@@ -81,6 +82,15 @@ state.globalQuery='688347';
 assert.equal(state.globalResults[0].code,'688347');
 state.globalQuery='HK347';
 assert.ok(state.globalResults.every(row=>row.market==='HK'));
+state.usSearchItems=[{code:'AAPL',name:'Apple Inc.'},{code:'NVDA',name:'NVIDIA'},{code:'BRK.B',name:'Berkshire'}];
+for(const query of ['aapl','Apple','US:AAPL']) {
+  state.globalQuery=query;assert.equal(state.globalResults[0].code,'AAPL');
+}
+state.globalQuery='US:NVDA';assert.equal(state.globalResults.length,1);
+state.chooseGlobalStock('NVDA');assert.equal(ctx.location.hash,'#/usmarket/NVDA');
+state.globalQuery='BRK.B';assert.equal(state.globalDirectCode,'BRK.B');
+state.globalQuery='US:ZZZZ';assert.equal(state.globalDirectCode,'ZZZZ');
+state.globalSearchIndex=0;state.globalSearchKey(event('Enter'));assert.equal(ctx.location.hash,'#/usmarket/ZZZZ');
 const html=fs.readFileSync(require.resolve('../web/index.html'),'utf8');
 assert.match(html,/i in \[0,4,9,1,2,3,5\]/);
 assert.match(html,/i===0&&tab===6/);

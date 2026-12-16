@@ -1,6 +1,8 @@
 const marketViews = {
   data: () => ({
     shortView: false,
+    usMarketView: false,
+    usSelectedCode: '',
     hongKong: false,
     hkSelectedCode: '',
     pools: [],
@@ -147,6 +149,18 @@ const marketViews = {
     },
   },
   methods: {
+    openUSStock(code) {
+      const path = /^\^(DJI|IXIC|GSPC)$/.test(code) ? '#/usmarket/index/' + code.slice(1) : '#/usmarket/' + code;
+      if (location.hash === path) return this.$refs.usmarket?.loadDetail(code);
+      const fromUSList = location.hash === '#/usmarket' || (this.usMarketView && !!history.state?.fromUSList);
+      history.replaceState({...history.state, scroll:window.scrollY}, '', location.href);
+      history.pushState({fromUSList}, '', path);
+      this.route();
+    },
+    backUSMarket() {
+      if (history.state?.fromUSList) history.back();
+      else location.hash = '#/usmarket';
+    },
     openHongKongStock(code) {
       if (location.hash === '#/hongkong/' + code) return this.$refs.hongkong?.loadDetail(code);
       const fromHkList = location.hash === '#/hongkong' || (this.hongKong && !!history.state?.fromHkList);
@@ -166,15 +180,24 @@ const marketViews = {
     },
     routeMarket() {
       this.calendar = false;
+      const usRoute = location.hash.match(/^#\/usmarket(?:\/([A-Za-z][A-Za-z0-9.\-]{0,14}))?$/);
+      const usIndexRoute = location.hash.match(/^#\/usmarket\/index\/(DJI|IXIC|GSPC)$/);
+      this.usMarketView = !!(usRoute || usIndexRoute);
+      this.usSelectedCode = usIndexRoute ? '^' + usIndexRoute[1] : (usRoute?.[1] || '').toUpperCase();
       const hkRoute = location.hash.match(/^#\/hongkong(?:\/(\d{5}))?$/);
       this.hongKong = !!hkRoute;
       this.hkSelectedCode = hkRoute?.[1] || '';
       this.shortView = location.hash === '#/short';
       const cloud = location.hash.match(/^#\/cloud(?:\/([^/]+))?$/);
-      this.externalCloud = location.hash === '#/cloud/a/all' || location.hash === '#/cloud/hk/capital';
-      this.cloudUrl = location.hash === '#/cloud/hk/capital'
-        ? 'https://dpyt.org/hk?size=capital'
-        : 'https://dpyt.org/a/all?period=day&size=marketCap';
+      const externalClouds = {
+        '#/cloud/a/all': ['a', 'https://dpyt.org/a/all?period=day&size=marketCap'],
+        '#/cloud/hk/capital': ['hk', 'https://dpyt.org/hk?size=capital'],
+        '#/cloud/hk/all': ['hk', 'https://dpyt.org/hk'],
+        '#/cloud/us/all': ['us', 'https://dpyt.org/us'],
+      };
+      this.externalCloud = !!externalClouds[location.hash];
+      this.cloudMarket = externalClouds[location.hash]?.[0] || 'a';
+      this.cloudUrl = externalClouds[location.hash]?.[1] || '';
       this.cloud = this.externalCloud || !!cloud;
       try {
         this.cloudSector = decodeURIComponent(cloud?.[1] || '');
@@ -183,7 +206,7 @@ const marketViews = {
       }
       const report = location.hash.match(/^#\/outlook(?:\/(\d{4}-\d{2}-\d{2}))?$/);
       this.reading = !!report;
-      const path = this.hongKong ? 'hongkong' : location.hash.slice(2);
+      const path = this.usMarketView ? 'usmarket' : this.hongKong ? 'hongkong' : location.hash.slice(2);
       if (path === 'watch') {
         if (this.tab !== 4) {
           this.q = this.sector = this.concept = '';
@@ -201,7 +224,7 @@ const marketViews = {
         document.title = '自选监控 · 资金雷达';
         return;
       }
-      const channels = { hongkong: 0, funds: 6, recap: 7, session: 8, monitor: 9 };
+      const channels = { usmarket: 0, hongkong: 0, funds: 6, recap: 7, session: 8, monitor: 9 };
       if (Object.hasOwn(this.labTabs, path) || Object.hasOwn(channels, path)) {
         this.tab = channels[path] ?? 5;
         if (this.tab === 5) this.labMode = path;
@@ -209,7 +232,7 @@ const marketViews = {
           this.selected = '';
           this.load();
         }
-        document.title = (this.hongKong ? '港股市场' : this.tabs[this.tab][0]) + ' · 资金雷达';
+        document.title = (this.usMarketView ? '美股市场' : this.hongKong ? '港股市场' : this.tabs[this.tab][0]) + ' · 资金雷达';
         return;
       }
       if (!path && this.tab >= 4) this.tab = 0;
@@ -224,7 +247,7 @@ const marketViews = {
       if (report) this.getIssue(report[1]);
       document.title =
         (this.cloud
-          ? this.externalCloud ? '大盘云图' : (this.cloudSector || '沪深') + '云图'
+          ? this.externalCloud ? ({hk:'港股云图',us:'美股云图'}[this.cloudMarket] || '大盘云图') : (this.cloudSector || '沪深') + '云图'
           : this.reading
             ? '盘前研报'
             : this.shortView

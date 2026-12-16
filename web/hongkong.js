@@ -210,7 +210,7 @@ const hongKongMarket = {
       </div>
       <div class="visuals" v-if="traded.length">
         <section class="heat">
-          <div class="cap line"><h2>港股热力图</h2><small>行业板块 {{heatRows.length}} 个 · 港元柜台</small><div class="push"></div><div class="segments" role="group" aria-label="港股热力图显示指标">
+          <div class="cap line"><h2><button class="heatmap-entry" @click="$emit('view','cloud/hk/all')" title="查看全部港股行业板块" aria-label="港股热力图，查看全部">港股热力图<span class="heatmap-entry-hint">查看全部<i-c n="ChevronRight" :s="14"></i-c></span></button></h2><small>行业板块 {{heatRows.length}} 个 · 港元柜台</small><div class="push"></div><div class="segments" role="group" aria-label="港股热力图显示指标">
             <button v-for="m in ['涨跌幅','成交额']" :key="m" :class="{on:metric===m}" :aria-pressed="metric===m" @click="metric=m">{{m}}</button>
           </div></div>
           <chart class="map" :option="heatmap" @choose="pickHeat"></chart>
