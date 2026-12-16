@@ -1,3 +1,5 @@
+import gzip
+import ssl
 import hashlib
 import io
 import json
@@ -7,7 +9,7 @@ from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import archive
 import calibration
@@ -265,22 +267,62 @@ class Installer(unittest.TestCase):
 
     @staticmethod
     def response(data):
-        return io.BytesIO(json.dumps(data).encode())
+        response = io.BytesIO(json.dumps(data).encode())
+        response.headers = {}
+        return response
 
     def test_anonymous_stable_releases_for_platform(self):
         missing = self.release("v1.11.0")
         missing["assets"][0]["digest"] = None
-        self.request.return_value = self.response([
+        self.request.side_effect = [self.response(missing), self.response([
             self.release(), self.release("v1.10.0"), missing, self.release("v1.12.0", "macOS-arm64.dmg"),
             dict(self.release("v2.0.0"), draft=True), dict(self.release("v3.0.0"), prerelease=True),
             self.release("v4.0.0-beta"),
-        ])
+        ])]
         result = updates.releases("1.5.1")
         self.assertEqual(result["tags"], ["v1.10.0", "v1.5.1"])
         self.assertTrue(result["newer"])
         req = self.request.call_args.args[0]
         self.assertEqual(req.full_url.split("?")[0], updates.API)
         self.assertFalse(req.has_header("Authorization"))
+
+    def test_latest_only_compressed_metadata(self):
+        response = io.BytesIO(gzip.compress(json.dumps(self.release("v1.6.12")).encode()))
+        response.headers = {"Content-Encoding": "gzip"}
+        self.request.return_value = response
+        result = updates.releases("1.6.8")
+        self.assertEqual(result["latest"], "v1.6.12")
+        self.assertTrue(result["newer"])
+        self.request.assert_called_once()
+        req = self.request.call_args.args[0]
+        self.assertEqual(req.full_url, updates.API + "/latest")
+        self.assertEqual(req.get_header("Accept-encoding"), "gzip")
+        self.assertFalse(req.has_header("Authorization"))
+
+    def test_network_errors_are_actionable(self):
+        for error, text in [(TimeoutError(), "超时"),
+                            (URLError(TimeoutError()), "超时"),
+                            (URLError(ssl.SSLCertVerificationError()), "证书验证失败"),
+                            (URLError("offline"), "无法连接")]:
+            self.request.side_effect = error
+            with self.assertRaisesRegex(ValueError, text):
+                updates.releases("1.6.8")
+
+    def test_timeout_reading_metadata(self):
+        response = Mock()
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        response.read.side_effect = TimeoutError()
+        self.request.return_value = response
+        with self.assertRaisesRegex(ValueError, "超时"):
+            updates.releases("1.6.8")
+
+    def test_invalid_compressed_metadata(self):
+        response = io.BytesIO(b"invalid gzip")
+        response.headers = {"Content-Encoding": "gzip"}
+        self.request.return_value = response
+        with self.assertRaisesRegex(ValueError, "版本信息无效"):
+            updates.releases("1.6.8")
 
     def test_verified_download_and_existing_file(self):
         meta = self.release()

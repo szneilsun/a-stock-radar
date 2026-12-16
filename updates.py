@@ -1,15 +1,17 @@
 """Anonymous release checks and opt-in downloads from GitHub."""
 
+import gzip
 import hashlib
 import json
 import platform
 import re
+import ssl
 import sys
 import tempfile
 from contextlib import contextmanager
 from http.client import HTTPException
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 REPO = "szneilsun/a-stock-radar"
@@ -21,7 +23,10 @@ TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 @contextmanager
 def _request(url, timeout=12):
     accept = "application/json" if url.startswith(API) else "application/octet-stream"
-    req = Request(url, headers={"User-Agent": "AStockRadar", "Accept": accept})
+    headers = {"User-Agent": "AStockRadar", "Accept": accept}
+    if url.startswith(API):
+        headers["Accept-Encoding"] = "gzip"
+    req = Request(url, headers=headers)
     try:
         with urlopen(req, timeout=timeout) as response:
             yield response
@@ -35,14 +40,24 @@ def _request(url, timeout=12):
     except (OSError, HTTPException) as exc:
         if getattr(exc, "filename", None):
             raise
-        raise ValueError("无法完成 GitHub 请求，请检查网络或从发布页下载") from None
+        reason = exc.reason if isinstance(exc, URLError) else exc
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            message = "GitHub HTTPS 证书验证失败，请检查系统时间、证书或代理设置"
+        elif isinstance(reason, TimeoutError):
+            message = "GitHub 请求超时，请稍后重试或从发布页下载"
+        else:
+            message = "无法连接 GitHub，请检查网络或代理设置，或从发布页下载"
+        raise ValueError(message) from None
 
 
 def _metadata(path):
     with _request(API + path) as response:
+        payload = response.read()
         try:
-            return json.load(response)
-        except ValueError:
+            if response.headers.get("Content-Encoding", "").lower() == "gzip":
+                payload = gzip.decompress(payload)
+            return json.loads(payload)
+        except (ValueError, OSError, EOFError):
             raise ValueError("GitHub 返回的版本信息无效，请稍后重试") from None
 
 
@@ -71,10 +86,14 @@ def _asset(release, suffix):
 
 
 def releases(version):
-    data = _metadata("?per_page=30")
+    suffix = package()
+    latest = _metadata("/latest")
+    if _stable(latest) and (not suffix or _asset(latest, suffix)):
+        data = [latest]
+    else:
+        data = _metadata("?per_page=30")
     if not isinstance(data, list):
         raise ValueError("GitHub 返回的版本列表无效")
-    suffix = package()
     tags = [r["tag_name"] for r in data if _stable(r) and (not suffix or _asset(r, suffix))]
 
     def parts(tag):
