@@ -42,7 +42,7 @@
                 <option v-for="(item,id) in modes" :value="id">{{item.label}}</option>
               </select>
             </label>
-            <button title="提醒记录" aria-label="提醒记录" @click="panel='alerts'">
+            <button title="提醒记录" aria-label="提醒记录" @click="panel='alerts';load()">
               <i-c n="Bell" :s="19"></i-c><em v-if="alerts.length||data.latestAlert?.length"></em></button
             ><button class="connect" title="数据接入" @click="panel='data'"><i-c n="Database" :s="15"></i-c>{{upgrade?.newer?'发现新版':'数据接入'}}</button>
           </div>
@@ -575,13 +575,24 @@
               <code>RADAR_DARK_URL<br />RADAR_GS_URL</code>
             </div>
             <div class="inner" v-if="panel==='alerts'">
-              <div class="line">
-                <h3>自选股信号变化</h3>
+              <button class="box" @click="openView('monitor')"><i-c n="Bell"></i-c>智能盯盘 · {{data.monitoring?'后台运行中':'未开启'}}</button>
+              <template v-if="data.latestAlert?.length">
+                <h3 class="line">最近后台提醒 <small>{{data.latestAlert.length}} 条</small></h3>
+                <ul class="alert-history">
+                  <li class="feed" v-for="a in data.latestAlert" :key="a.time+'-'+a.code+'-'+a.rule">
+                    <button class="alert-stock" @click="detail(a.code)"><b>{{a.name||a.code}}</b><small>{{a.code}}</small></button>
+                    <div class="alert-meta">
+                      <span>{{[a.label, a.detail].filter(Boolean).join(' · ')}}</span>
+                      <time :datetime="a.time.replace(' ','T')+'+08:00'">{{a.time}}</time>
+                    </div>
+                  </li>
+                </ul>
+              </template>
+              <div v-if="alerts.length||!data.monitoring" class="line">
+                <h3>浏览器自选提醒</h3>
                 <div class="push"></div>
                 <button v-if="alerts.length" @click="alerts=[]">清空记录</button>
               </div>
-              <button class="box" @click="openView('monitor')"><i-c n="Bell"></i-c>智能盯盘 · {{data.monitoring?'后台运行中':'未开启'}}</button>
-              <p v-if="data.latestAlert?.length">最近提醒：{{data.latestAlert[0].name}} · {{data.latestAlert[0].detail}} · {{data.latestAlert[0].time}}</p>
               <p v-if="!data.monitoring">页面打开且同步更新时，记录自选股新出现的 G / S 信号、暗盘由负转正和活跃度上穿 6。</p>
               <div class="feed" v-for="a in alerts">{{a}}</div>
               <empty v-if="!alerts.length&&!data.latestAlert?.length" text="暂无新提醒" action="查看自选" @data="go(4)"></empty>

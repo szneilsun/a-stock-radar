@@ -1708,7 +1708,7 @@ const app = createApp({
         if (d.calendar) closedDates = d.calendar.closed;
         if (!day && this.data.day === d.day && !d.monitoring && this.data.stocks !== d.stocks) this.monitor(d);
         const latest = d.latestAlert?.[0];
-        if (d.monitoring && this.data.revision && latest && latest.time !== this.data.latestAlert?.[0]?.time)
+        if (!day && d.monitoring && this.data.revision && latest && latest.time !== this.data.latestAlert?.[0]?.time)
           this.toast(`${latest.name} · ${latest.detail}`);
         const firstSnapshot = !this.data.asof && d.asof;
         if(this.code&&!this.isIndex&&!this.f10Open&&!day&&(force||this.data.asof!==d.asof)) this.loadFormulas();

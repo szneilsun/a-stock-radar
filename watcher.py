@@ -149,6 +149,12 @@ class Watcher:
                         size=self.size, at=self.at, error=self.error,
                         events=[dict(e, latest=prices.get(e["code"])) for e in self.events])
 
+    def alert_summary(self):
+        return dict(monitoring=self.config["enabled"], latestAlert=[
+            dict(event, label=RULES.get(event["rule"], event["rule"]))
+            for event in self.events[:30]
+        ])
+
     def send(self, message, config):
         try:
             notify(message, config["desktop"], config["sound"], self.tray)

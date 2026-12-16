@@ -631,7 +631,7 @@ def publish_market():
 
 def dashboard(selected=None, since=None):
     if selected:
-        return build_dashboard(selected)
+        return dict(build_dashboard(selected), **monitor.alert_summary())
     full, delta = current_view()
     if since == full["revision"]:
         response = dict(revision=since, base=since, changed={})
@@ -642,7 +642,7 @@ def dashboard(selected=None, since=None):
     dt = now()
     return dict(response, feeds=state, trading=market_clock.trading(dt), calendar=market_clock.calendar(dt),
                 delay=market_clock.delay(full["asof"], dt), lastCheck=latest_check,
-                monitoring=monitor.config["enabled"], latestAlert=monitor.events[:1])
+                **monitor.alert_summary())
 
 
 def backtest(body):

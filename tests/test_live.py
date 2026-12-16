@@ -161,6 +161,16 @@ class Monitoring(unittest.TestCase):
         self.tick(20)
         self.assertEqual(self.w.at, "2026-12-15 10:00:30")
 
+    def test_alert_summary_uses_recent_persisted_events(self):
+        events = [dict(time=f"2026-12-15 10:00:{i:02}", code="688347", name="test",
+                       rule="dark", detail="净流入") for i in reversed(range(35))]
+        self.w = watcher.Watcher(None, dict(events=events), self.persist)
+        summary = self.w.alert_summary()
+        self.assertTrue(summary["monitoring"])
+        self.assertEqual(summary["latestAlert"], [dict(event, label="暗盘转正") for event in events[:30]])
+        self.assertEqual(len(self.w.events), 35)
+        self.assertNotIn("label", self.w.events[0])
+
     def test_five_minute_movement_and_gap(self):
         self.tick(0)
         self.tick(120, price=105)
