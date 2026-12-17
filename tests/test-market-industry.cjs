@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname, '../web/app.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../web/app.js'), 'utf8').replace(/\r\n/g, '\n');
 const definitions = source.slice(source.indexOf('const fields ='), source.indexOf('const boards ='));
 const computed = source.match(/    columns\(\) \{([\s\S]*?)\n    \},\n    filtered/)[1];
 const context = vm.createContext({});
