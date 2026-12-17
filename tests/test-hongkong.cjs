@@ -48,9 +48,30 @@ assert.equal(state.heatmap.series[0].data[0].value, tile.value, 'metric toggle p
 assert.equal(state.heatmap.series[0].data[0].itemStyle.color, tile.itemStyle.color, 'metric toggle preserves change color');
 assert.match(c.template, /aria-label="港股热力图显示指标"/);
 assert.match(c.template, /:aria-pressed="metric===m"/);
-state.detailData = {quote:{code:'00700'}, minute:{previous:100,points:[{time:'09:30',price:101},{time:'16:00',price:102}]}, daily:{bars:[{date:'2026-12-16',open:100,close:102,low:99,high:103}]}};
-state.chartMode='minute'; assert.equal(state.detailHasChart,true); assert.equal(state.detailChart.series[0].data.length,2);
+state.detailData = {quote:{code:'00700'}, minute:{previous:100,points:[{time:'09:32',price:101},{time:'10:37',price:102}]}, daily:{bars:[{date:'2026-12-16',open:100,close:102,low:99,high:103}]}};
+assert.equal(state.detailHasChart, true);
+const minuteChart = state.detailChart;
+const times = minuteChart.xAxis.data;
+const prices = minuteChart.series[0].data;
+assert.deepEqual(Array.from(times.slice(149,153)), ['11:59','12:00','13:00','13:01']);
+assert.equal(times[0], '09:30');
+assert.equal(times.at(-1), '16:00');
+assert.equal(minuteChart.xAxis.axisLabel.formatter('12:00'), '12:00/13:00');
+assert.deepEqual(Array.from(prices.slice(0,3)), [null,null,101]);
+assert.equal(prices[times.indexOf('10:37')], 102);
+assert.ok(prices.slice(times.indexOf('10:37')+1).every(p => p === null));
+assert.equal(minuteChart.tooltip.formatter([{dataIndex:68}]), '');
+const auctionChart = state.lineChart({points:[{time:'16:00',price:102},{time:'16:08',price:103}]});
+assert.equal(auctionChart.xAxis.data.at(-1), '16:10');
+assert.equal(auctionChart.series[0].data[auctionChart.xAxis.data.indexOf('16:08')], 103);
+const spark = state.lineChart(state.detailData.minute, true);
+assert.deepEqual(spark.xAxis.data, times, 'index cards reserve the same session as detail charts');
+assert.deepEqual(spark.series[0].data, prices, 'index cards leave untraded minutes empty');
+assert.equal(spark.xAxis.show, false);
 state.chartMode='daily'; assert.equal(state.detailChart.series[0].type,'candlestick');
+state.initialCode='00700'; assert.equal(state.detailFields.length,5);
+state.initialCode='HSTECH'; assert.equal(state.detailIsIndex,true);
+assert.deepEqual(Array.from(state.detailFields, ([key]) => key), ['open','high','low']);
 state.detailData.daily.bars = Array.from({length:250}, (_, i) => ({date:String(i),open:100,close:102,low:99,high:103}));
 state.activePeriod=60; assert.equal(state.detailChart.dataZoom[0].start,76);
 state.activePeriod=250; assert.equal(state.detailChart.dataZoom[0].start,0);
@@ -61,11 +82,15 @@ assert.match(detailTemplate, /:aria-pressed="chartMode==='daily'"/);
 assert.match(c.template, /查看港股详情/);
 assert.match(c.template, /lineChart\(r.minute,true\)/);
 const echarts = require('../web/echarts.min.js');
-for (const option of [state.heatmap, state.histogram, state.detailChart, state.lineChart(state.detailData.minute,true)]) {
+for (const option of [state.heatmap, state.histogram, minuteChart, state.detailChart, spark]) {
   const chart = echarts.init(null, null, {renderer:'svg',ssr:true,width:800,height:400});
-  chart.setOption(option); assert.ok(chart.renderToSVGString().includes('<path')); chart.dispose();
+  chart.setOption(option);
+  const svg = chart.renderToSVGString();
+  assert.ok(svg.includes('<path'));
+  if (option === minuteChart) for (const label of ['09:30','12:00/13:00','16:00']) assert.ok(svg.includes(label));
+  chart.dispose();
 }
-assert.match(c.template, /class="indices hk-indices"/);
+assert.match(c.template, /<index-card v-for="r in result.indices"/);
 assert.match(c.template, /class="visuals"/);
 assert.match(c.template, /class="cap line flex tablebar"/);
 assert.ok(!c.template.includes('<td><strong>'));
@@ -84,6 +109,13 @@ ctx.location = {hash:'#/hongkong'}; ctx.document = {};
 route.routeMarket(); assert.equal(route.hongKong, true); assert.equal(route.tab, 0);
 assert.equal(ctx.document.title, '港股市场 · 资金雷达');
 ctx.location.hash = '#/hongkong/00700'; route.routeMarket(); assert.equal(route.hongKong,true); assert.equal(route.hkSelectedCode,'00700'); assert.equal(route.tab,0);
+for (const code of ['HSI', 'HSCEI', 'HSTECH']) {
+  ctx.location.hash = '#/hongkong/index/' + code;
+  route.routeMarket();
+  assert.equal(route.hongKong, true);
+  assert.equal(route.hkSelectedCode, code);
+}
+ctx.location.hash = '#/hongkong/index/UNKNOWN'; route.routeMarket(); assert.equal(route.hongKong, false);
 ctx.location.hash = '#/funds'; route.routeMarket(); assert.equal(route.hongKong, false); assert.equal(route.tab, 6);
 console.log('PASS: HK component template, quote breadth, missing values, search, filters, sorting and route isolation.');
 
@@ -94,6 +126,9 @@ route.openHongKongStock('00700');
 assert.equal(ctx.history.state.fromHkList,true);
 assert.equal(ctx.location.hash,'#/hongkong/00700');
 route.backHongKong();assert.equal(ctx.history.wentBack,true);
+ctx.location.hash='#/hongkong';route.openHongKongStock('HSI');
+assert.equal(ctx.location.hash,'#/hongkong/index/HSI');
+assert.equal(ctx.history.state.fromHkList,true);
 ctx.history.state={};ctx.location.hash='#/hongkong/02513';route.backHongKong();assert.equal(ctx.location.hash,'#/hongkong');
 assert.match(c.template,/v-if="detailQuote.stockConnect"/);
 assert.match(c.template, /\$emit\('stock',r.code\)/);

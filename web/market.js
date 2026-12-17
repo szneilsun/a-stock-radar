@@ -162,10 +162,11 @@ const marketViews = {
       else location.hash = '#/usmarket';
     },
     openHongKongStock(code) {
-      if (location.hash === '#/hongkong/' + code) return this.$refs.hongkong?.loadDetail(code);
+      const path = '#/hongkong/' + (/^\d{5}$/.test(code) ? code : 'index/' + code);
+      if (location.hash === path) return this.$refs.hongkong?.loadDetail(code);
       const fromHkList = location.hash === '#/hongkong' || (this.hongKong && !!history.state?.fromHkList);
       history.replaceState({ ...history.state, scroll: window.scrollY }, '', location.href);
-      history.pushState({ fromHkList }, '', '#/hongkong/' + code);
+      history.pushState({ fromHkList }, '', path);
       this.route();
     },
     backHongKong() {
@@ -184,9 +185,9 @@ const marketViews = {
       const usIndexRoute = location.hash.match(/^#\/usmarket\/index\/(DJI|IXIC|GSPC)$/);
       this.usMarketView = !!(usRoute || usIndexRoute);
       this.usSelectedCode = usIndexRoute ? '^' + usIndexRoute[1] : (usRoute?.[1] || '').toUpperCase();
-      const hkRoute = location.hash.match(/^#\/hongkong(?:\/(\d{5}))?$/);
+      const hkRoute = location.hash.match(/^#\/hongkong(?:\/(?:(\d{5})|index\/(HSI|HSCEI|HSTECH)))?$/);
       this.hongKong = !!hkRoute;
-      this.hkSelectedCode = hkRoute?.[1] || '';
+      this.hkSelectedCode = hkRoute?.[1] || hkRoute?.[2] || '';
       this.shortView = location.hash === '#/short';
       const cloud = location.hash.match(/^#\/cloud(?:\/([^/]+))?$/);
       const externalClouds = {

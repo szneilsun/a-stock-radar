@@ -95,7 +95,7 @@ const usMarket = {
         yAxis:[priceAxis,...(hasPrevious?[{...priceAxis,position:'right',splitLine:{show:false},
           axisLabel:{...priceAxis.axisLabel,formatter:v=>Math.abs(v-previous)<1e-8?'0.00%':pct((v/previous-1)*100)}}]:[])],
         series:[{type:'line',data:values,connectNulls:false,smooth:false,showSymbol:false,
-          lineStyle:{width:compact?1.5:2,color},itemStyle:{color},
+          ...(compact ? indexSparkStyle(color) : {lineStyle:{width:2,color}}),itemStyle:{color},
           markLine:{silent:true,symbol:'none',label:{show:false},lineStyle:{color,type:'dashed',width:compact?1:1.5},data:[...reference,...gapLines]}}]};
     },
     autoRefresh() {
@@ -171,18 +171,13 @@ const usMarket = {
       </div>
       <template v-else>
       <div class="warning" v-if="error||result.stale||result.directoryStale">{{error|| (result.stale?result.message:'股票名录更新失败，暂用已缓存名录。')}} {{result.stale?result.error||'':''}}</div>
-      <div class="indices hk-indices">
-        <a class="idx" v-for="r in result.indices" :key="r.code" :href="'#/usmarket/index/'+r.code.slice(1)" @click.prevent="$emit('stock',r.code)" :aria-label="'查看指数详情 '+r.name">
-          <div><div class="idxname">{{r.name}} <small>{{r.code}}</small></div>
-            <strong :class="tone(r.pct)">{{value(r,'price')}}</strong>
-            <div class="quote" :class="tone(r.pct)"><i-c :n="r.pct>=0?'ArrowUpRight':'ArrowDownRight'" :s="16"></i-c>{{signed(r.change)}}<b>{{pct(r.pct)}}</b></div>
-            <small class="hk-index-time">{{r.asof}}</small>
-          </div>
-          <div class="hk-index-chart"><chart v-if="r.minute?.points?.length" class="spark" :option="lineChart(r.minute,true)"></chart><small v-else class="spark-wait">分时暂不可用</small><small class="hk-chart-date">{{r.minute?.date||''}} · 1分钟{{r.minute?.stale?' · 缓存':''}}</small></div>
-        </a>
-        <section class="idx hk-coverage"><div><div class="idxname">美股市场 <small>股票数量</small></div>
+      <div class="indices">
+        <index-card v-for="r in result.indices" :key="r.code" :quote="r" :href="'#/usmarket/index/'+r.code.slice(1)"
+          :display-code="r.code" :title="indexTitle(r)"
+          :chart-option="r.minute?.points?.length>1 ? lineChart(r.minute,true) : null"
+          @open="$emit('stock',r.code)"></index-card>
+        <section class="idx hk-coverage" :title="busy?'同步中…':'最近获取 '+(result.at||'—')"><div><div class="idxname">美股市场 <small>股票数量</small></div>
           <strong>{{result.total??'—'}}</strong><div class="quote">可用报价 {{result.quoted??'—'}} · 无报价 {{result.items.filter(r=>r.missing).length}}</div>
-          <small class="hk-index-time">{{busy?'同步中…':'最近获取 '+(result.at||'—')}}</small>
         </div></section>
       </div>
       <div class="visuals" v-if="traded.length">
@@ -217,14 +212,13 @@ const usMarket = {
           <button class="box" @click="refresh(true)" :disabled="busy" title="刷新美股"><i-c n="RefreshCw" :class="{spin:busy}"></i-c></button>
         </div>
         <div class="scroll"><table><thead><tr>
-          <th class="left"><button @click="rank('code')">股票名称<i-c :s="13" n="ArrowUpDown"></i-c></button></th><th>行业 / 板块 / 币种</th>
+          <th class="left"><button @click="rank('code')">股票名称<i-c :s="13" n="ArrowUpDown"></i-c></button></th>
           <th v-for="[key,label] in [['price','最新价'],['pct','涨跌幅'],['change','涨跌额'],['volume','成交量（股）'],['totalCap','总市值（美元）']]" ><button @click="rank(key)">{{label}}<i-c :s="13" :n="sort===key?(dir<0?'ArrowDown':'ArrowUp'):'ArrowUpDown'" :class="{selected:sort===key}"></i-c></button></th>
-          <th>行情状态</th>
+          <th>行业 / 板块 / 币种</th>
         </tr></thead><tbody><tr v-for="r in visible" :key="r.code">
           <td class="left"><a :href="'#/usmarket/'+r.code" :aria-label="'查看美股详情 '+r.name" @click.prevent="$emit('stock',r.code)"><b :class="tone(r.pct)">{{r.name}}</b><small>{{r.code}}</small></a></td>
-          <td>{{r.sector||'未分类'}} / {{r.board}} / {{r.currency||'—'}}</td>
           <td v-for="key in ['price','pct','change','volume','totalCap']" :class="['pct','change'].includes(key)?tone(r[key]):''">{{value(r,key)}}</td>
-          <td>{{r.missing?'暂无有效报价':'公开行情 · 抓取时间见页脚'}}</td>
+          <td>{{r.sector||'未分类'}} / {{r.board}} / {{r.currency||'—'}}</td>
         </tr></tbody></table></div>
         <p v-if="!rows.length">{{busy?'正在同步美股数据…':'暂无匹配的美股数据'}}</p>
         <div class="pager line"><small>共 {{rows.length}} 只股票 · 每页 50 个</small><div class="push"></div>

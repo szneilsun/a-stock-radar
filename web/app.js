@@ -18,6 +18,13 @@ const signed = (x) => (x > 0 ? '+' : '') + num(x);
 const pct = (x) => (x == null ? '—' : signed(x) + '%');
 const money = (x) =>
   x == null ? '—' : Math.abs(x) >= 1e8 ? num(x / 1e8, '亿') : Math.abs(x) >= 1e4 ? num(x / 1e4, '万') : num(x);
+function indexSparkStyle(color) {
+  return {
+    lineStyle: { color, width: 1.8 },
+    areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+      colorStops: [{ offset: 0, color: color + '48' }, { offset: 1, color: color + '02' }] } },
+  };
+}
 // Fixed percentage-point bands: comparable across days, not normalized to today's extremes.
 function sectorHeatStyle(change) {
   if (!Number.isFinite(change) || change === 0) return { color: '#e5e7eb', text: '#263244' };
@@ -1312,13 +1319,7 @@ const app = createApp({
             data: slots.map((time) => time <= cutoff ? (prices.get(time) ?? null) : null),
             connectNulls: false,
             symbol: 'none',
-            lineStyle: { color, width: 1.8 },
-            areaStyle: {
-              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                { offset: 0, color: color + '48' },
-                { offset: 1, color: color + '02' },
-              ]),
-            },
+            ...indexSparkStyle(color),
           },
         ],
       };
@@ -2020,6 +2021,38 @@ app.component('empty', {
   props: { text: String, action: { default: '数据接入' } },
   emits: ['data'],
   template: `<div class="empty"><i-c n="Database" :s="29"/><b>{{text}}</b><button class="box" @click="$emit('data')">{{action}} <i-c n="ChevronRight" :s="14"/></button></div>`,
+});
+app.component('index-card', {
+  props: {
+    quote: { type: Object, required: true },
+    href: { type: String, required: true },
+    displayCode: { type: String, required: true },
+    chartOption: Object,
+    chartTitle: String,
+    waitText: { type: String, default: '暂无分时' },
+  },
+  emits: ['open'],
+  methods: {
+    num, tone, signed, pct,
+    open(event) {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      this.$emit('open');
+    },
+  },
+  template: `
+    <a class="idx" :href="href" :aria-label="'查看指数详情 '+quote.name" @click="open">
+      <div>
+        <div class="idxname">{{quote.name}} <small>{{displayCode}}</small></div>
+        <strong :class="tone(quote.pct)">{{num(quote.price)}}</strong>
+        <div class="quote" :class="tone(quote.pct)">
+          <i-c v-if="quote.pct!=null" :n="quote.pct>=0?'ArrowUpRight':'ArrowDownRight'" :s="16"></i-c>
+          {{signed(quote.change)}}<b>{{pct(quote.pct)}}</b>
+        </div>
+      </div>
+      <chart v-if="chartOption" class="spark" :option="chartOption" :title="chartTitle"></chart>
+      <small v-else class="spark-wait">{{waitText}}</small>
+    </a>`,
 });
 app.component('market-cloud', marketCloud);
 app.component('stock-f10', stockF10);

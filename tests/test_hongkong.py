@@ -184,6 +184,28 @@ class HongKongTests(unittest.TestCase):
             self.assertEqual(r['items'], [])
             self.assertFalse((Path(d)/'hongkong.json').exists())
 
+    def test_index_detail_without_stock_directory_and_with_cached_quote(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)
+            hongkong._save(path / 'hongkong.json', dict(indices=[dict(code='HSI', price=100, minute={'points': []})]))
+            with patch.object(hongkong, 'query', side_effect=AssertionError('stock directory is not needed')), \
+                    patch.object(hongkong, 'connect_membership', side_effect=AssertionError('stock-only data')), \
+                    patch.object(hongkong, '_batch', return_value={}), \
+                    patch.object(hongkong, 'chart_data', side_effect=lambda p, symbol, kind, force: {'kind': kind}) as chart:
+                result = hongkong.detail(path, 'HSI', force=True)
+                self.assertEqual(result['quote'], dict(code='HSI', name='恒生指数', price=100, instrumentType='index', missing=False))
+                self.assertTrue(result['quoteStale'])
+                self.assertEqual(result['minute']['kind'], 'minute')
+                self.assertEqual(result['daily']['kind'], 'daily')
+                self.assertCountEqual([call.args for call in chart.call_args_list],
+                                      [(path, 'hkHSI', 'minute', True), (path, 'hkHSI', 'daily', True)])
+                for code in ['HSCEI', 'HSTECH']:
+                    detail = hongkong.detail(path, code)
+                    self.assertTrue(detail['quote']['missing'])
+                    self.assertEqual(detail['quote']['instrumentType'], 'index')
+                with self.assertRaises(ValueError):
+                    hongkong.detail(path, 'UNKNOWN')
+
 
 def empty_book():
     b = io.BytesIO()

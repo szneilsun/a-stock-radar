@@ -4,11 +4,20 @@ function fetchHongKong(force = false) {
   if (!hkRequest) hkRequest = api('hongkong' + (force ? '?refresh=1' : '')).finally(() => { hkRequest = null; });
   return hkRequest;
 }
+const hkMinuteSlots = [[570, 720], [780, 970]].flatMap(([start, end]) =>
+  Array.from({length:end - start + 1}, (_, i) => new Date((start + i) * 60000).toISOString().slice(11, 16)),
+);
+const hkMinuteTicks = new Set(['09:30', '10:30', '12:00', '14:00', '15:00', '16:00', '16:10']);
 const hongKongMarket = {
   props: { auto: Boolean, initialCode: {type:String, default:''} },
   data: () => ({ detailData: null, detailBusy: false, detailError: '', chartMode: 'minute', activePeriod: 60, detailSequence: 0, result: { items: [], indices: [] }, busy: false, error: '', query: '', board: '', currency: '', sector: '', metric: '涨跌幅', sort: 'amount', dir: -1, page: 1 }),
   computed: {
     detailQuote() { return this.detailData?.quote || {}; },
+    detailIsIndex() { return !!this.initialCode && !/^\d{5}$/.test(this.initialCode); },
+    detailFields() {
+      const prices = [['open','今开'],['high','最高'],['low','最低']];
+      return this.detailIsIndex ? prices : [...prices, ['amount','成交额'], ['turnover','换手率']];
+    },
     detailPoint() { return this.detailData?.minute?.points?.slice(-1)[0]; },
     detailBar() { return this.detailData?.daily?.bars?.slice(-1)[0]; },
     detailChart() {
@@ -112,13 +121,22 @@ const hongKongMarket = {
     },
     lineChart(chart, compact = false) {
       const points = chart?.points || [], previous = chart?.previous;
-      const color = points.length && points[points.length-1].price >= previous ? red : green;
-      return {animation:false, tooltip:{...tooltip,trigger:'axis'},
+      const color = !points.length || !(previous > 0) ? gray : points.at(-1).price >= previous ? red : green;
+      const priceByTime = new Map(points.map(p => [p.time, p.price]));
+      // Reserve the full continuous session and show the closing auction when the feed has prints.
+      const end = points.some(p => p.time > '16:00' && p.time <= '16:10') ? '16:10' : '16:00';
+      const times = hkMinuteSlots.filter(t => t <= end);
+      const values = times.map(t => priceByTime.get(t) ?? null);
+      return {animation:false, tooltip:{...tooltip,trigger:'axis',
+          formatter: compact ? undefined : ([p]) => values[p?.dataIndex] == null ? '' : `${p.axisValue}\n分时价  ${p.value.toFixed(3)}`},
         grid:compact?{left:1,right:1,top:4,bottom:4}:{left:65,right:25,top:25,bottom:35},
-        xAxis:{...axis,type:'category',data:points.map(p=>p.time),boundaryGap:false,show:!compact},
+        xAxis:{...axis,type:'category',data:times,boundaryGap:false,show:!compact,
+          axisLabel:{...axis.axisLabel,interval:(_, t) => hkMinuteTicks.has(t),
+            formatter:t => t === '12:00' ? '12:00/13:00' : t,hideOverlap:true},
+          splitLine:{show:!compact,interval:(_, t) => hkMinuteTicks.has(t) && t !== '09:30' && t !== end}},
         yAxis:{...axis,scale:true,show:!compact},
-        series:[{type:'line',data:points.map(p=>p.price),showSymbol:false,lineStyle:{width:compact?1.5:2,color},itemStyle:{color},
-          areaStyle:compact?{color:{type:'linear',x:0,y:0,x2:0,y2:1,colorStops:[{offset:0,color:color+'26'},{offset:1,color:color+'00'}]}}:undefined,
+        series:[{type:'line',data:values,connectNulls:true,showSymbol:!compact && points.length === 1,itemStyle:{color},
+          ...(compact ? indexSparkStyle(color) : {lineStyle:{width:2,color}}),
           markLine: !compact && previous>0 ? {silent:true,symbol:'none',data:[{yAxis:previous}],label:{formatter:'昨收 {c}'},lineStyle:{color:gray,type:'dashed'}} : undefined}]};
     },
     async refresh(force = false) {
@@ -135,6 +153,9 @@ const hongKongMarket = {
       } finally { this.busy = false; }
     },
     signed: (v) => signed(v),
+    indexTitle(r) {
+      return '行情时间：'+(r.asof||'—')+' · 分时日期：'+(r.minute?.date||'—')+(r.minute?.stale?' · 缓存':'');
+    },
     pct: (v) => pct(v),
     money: (v) => money(v),
     heatColor: (v) => sectorHeatStyle(v).color,
@@ -155,13 +176,13 @@ const hongKongMarket = {
     <div class="hk-market">
       <div v-if="initialCode" class="stock-page hk-detail">
         <div class="line stock-nav">
-          <a href="#/hongkong" @click.prevent="$emit('back')"><i-c n="ChevronLeft"></i-c>返回港股市场</a><span>/</span>个股详情
+          <a href="#/hongkong" @click.prevent="$emit('back')"><i-c n="ChevronLeft"></i-c>返回港股市场</a><span>/</span>{{detailIsIndex?'指数详情':'个股详情'}}
         </div>
         <p v-if="detailError" class="warning" role="alert">{{detailError}}</p>
         <section class="profile" :aria-busy="detailBusy">
           <div class="line flex">
             <h1>{{detailQuote.name||initialCode}}</h1>
-            <div class="listing-meta"><small>{{initialCode}}.HK{{detailQuote.sector?' · '+detailQuote.sector:''}}</small><span>港股</span><span v-if="detailQuote.board">{{detailQuote.board.includes('GEM')?'GEM':'主板'}}</span><span v-if="detailQuote.stockConnect" class="connect-badge" :title="detailQuote.connectSource+' · 名单日期 '+(detailQuote.connectDates||[]).join(' / ')+(detailQuote.connectStale?' · 缓存名单，更新失败':'')">港股通{{detailQuote.connectStale?'（缓存）':''}}</span></div>
+            <div class="listing-meta"><small>{{initialCode}}{{detailIsIndex?'':'.HK'}}{{detailQuote.sector?' · '+detailQuote.sector:''}}</small><span>{{detailIsIndex?'港股指数':'港股'}}</span><span v-if="detailQuote.board">{{detailQuote.board.includes('GEM')?'GEM':'主板'}}</span><span v-if="detailQuote.stockConnect" class="connect-badge" :title="detailQuote.connectSource+' · 名单日期 '+(detailQuote.connectDates||[]).join(' / ')+(detailQuote.connectStale?' · 缓存名单，更新失败':'')">港股通{{detailQuote.connectStale?'（缓存）':''}}</span></div>
             <div class="push"></div>
             <button class="box" @click="loadDetail(initialCode,true)" :disabled="detailBusy"><i-c n="RefreshCw" :class="{spin:detailBusy}" :s="15"></i-c>{{detailBusy?'加载中…':'刷新行情'}}</button>
           </div>
@@ -169,9 +190,12 @@ const hongKongMarket = {
           <template v-if="detailData">
             <div class="overview-line">
               <div class="line flex" :class="tone(detailQuote.pct)"><strong>{{value(detailQuote,'price')}}</strong>{{pct(detailQuote.pct)}}<small>{{detailQuote.asof||'暂无报价时间'}}</small></div>
-              <div class="quote-fields"><span v-for="[key,label] in [['open','今开'],['high','最高'],['low','最低'],['amount','成交额'],['turnover','换手率']]" :key="key">{{label}}<b>{{value(detailQuote,key)}}</b></span></div>
+              <div class="quote-fields"><span v-for="[key,label] in detailFields" :key="key">{{label}}<b>{{value(detailQuote,key)}}</b></span></div>
             </div>
-            <div class="tags hk-quote-meta"><small>币种 {{detailQuote.currency||'—'}}</small><small>昨收 {{value(detailQuote,'previous')}}</small><small>成交量 {{value(detailQuote,'volume')}} 股</small><small>总市值 {{value(detailQuote,'totalCap')}}</small><small>每手 {{detailQuote.lot||'—'}} 股</small></div>
+            <div class="tags hk-quote-meta">
+              <small>{{detailIsIndex?'单位 点位':'币种 '+(detailQuote.currency||'—')}}</small><small>昨收 {{value(detailQuote,'previous')}}</small>
+              <template v-if="!detailIsIndex"><small>成交量 {{value(detailQuote,'volume')}} 股</small><small>总市值 {{value(detailQuote,'totalCap')}}</small><small>每手 {{detailQuote.lot||'—'}} 股</small></template>
+            </div>
           </template>
         </section>
         <div class="warning" v-if="detailData&&(detailData.quoteStale||detailQuote.missing)">{{detailQuote.missing?'当前暂无有效报价。':'报价更新失败，显示缓存行情，请留意行情时间。'}}</div>
@@ -179,33 +203,29 @@ const hongKongMarket = {
           <section class="price-chart">
             <div class="chart-tabs" role="group" aria-label="港股详情图表周期">
               <button :aria-pressed="chartMode==='minute'" @click="chartMode='minute'">分时</button><button :aria-pressed="chartMode==='daily'" @click="chartMode='daily'">日K</button>
-              <span v-if="chartMode==='daily'" class="hk-adjust-note">不复权</span>
+              <span v-if="chartMode==='daily'&&!detailIsIndex" class="hk-adjust-note">不复权</span>
               <div v-if="chartMode==='daily'" class="segments k-periods" role="group" aria-label="港股日K显示范围"><button v-for="n in [5,10,15,30,60,120,250]" :key="n" :class="{on:activePeriod===n}" :aria-pressed="activePeriod===n" @click="activePeriod=n">{{n}}日</button></div>
               <button v-if="chartMode==='minute'" title="刷新分时" :disabled="detailBusy" @click="loadDetail(initialCode,true)"><i-c n="RefreshCw" :class="{spin:detailBusy}" :s="15"></i-c>刷新分时</button>
             </div>
             <div class="plot">
               <div v-if="chartMode==='minute'&&detailPoint" class="minute-key hk-minute-key"><span :class="tone(detailQuote.pct)">分时价 {{detailPoint.price.toFixed(3)}}</span><span>昨收 {{value({previous:detailData.minute.previous},'previous')}}</span><small>{{detailData.minute.date}} {{detailPoint.time}}</small></div>
-              <div v-else-if="chartMode==='daily'&&detailBar" class="ma-key"><span>{{detailBar.date}}</span><span v-for="[key,label] in [['open','开'],['high','高'],['low','低'],['close','收']]">{{label}} {{value(detailBar,key)}}</span><small>· 不复权</small></div>
+              <div v-else-if="chartMode==='daily'&&detailBar" class="ma-key"><span>{{detailBar.date}}</span><span v-for="[key,label] in [['open','开'],['high','高'],['low','低'],['close','收']]">{{label}} {{value(detailBar,key)}}</span><small v-if="!detailIsIndex">· 不复权</small></div>
               <p class="warning" v-if="(chartMode==='minute'?detailData.minute:detailData.daily)?.stale">{{(chartMode==='minute'?detailData.minute:detailData.daily)?.message}}</p>
               <chart v-if="detailHasChart" class="hk-detail-chart" :option="detailChart"></chart><p v-else class="hk-chart-empty">暂无可用图表数据，请稍后刷新。</p>
             </div>
           </section>
         </div>
-        <footer v-if="detailData">{{detailData.source}} · {{detailData.message}}<br>分时与报价可能不同步，请以各自时间为准；金额、市值以柜台原币展示。仅供本地研究。</footer>
+        <footer v-if="detailData">{{detailData.source}} · {{detailData.message}}<br>分时与报价可能不同步，请以各自时间为准。<template v-if="!detailIsIndex">金额、市值以柜台原币展示。</template>仅供本地研究。</footer>
       </div>
       <template v-else>
       <div class="warning" v-if="error||result.stale||result.directoryStale">{{error|| (result.stale?result.message:'股票名录更新失败，暂用已缓存名录。')}}</div>
-      <div class="indices hk-indices">
-        <section class="idx" v-for="r in result.indices" :key="r.code" :title="'行情时间：'+(r.asof||'—')+' · 分时日期：'+(r.minute?.date||'—')+(r.minute?.stale?' · 缓存':'')">
-          <div><div class="idxname">{{r.name}} <small>{{r.code}}</small></div>
-            <strong :class="tone(r.pct)">{{value(r,'price')}}</strong>
-            <div class="quote" :class="tone(r.pct)"><i-c :n="r.pct>=0?'ArrowUpRight':'ArrowDownRight'" :s="16"></i-c>{{signed(r.change)}}<b>{{pct(r.pct)}}</b></div>
-          </div>
-          <div class="hk-index-chart"><chart v-if="r.minute?.points?.length" class="spark" :option="lineChart(r.minute,true)"></chart><small v-else class="spark-wait">分时暂不可用</small></div>
-        </section>
-        <section class="idx hk-coverage"><div><div class="idxname">港股市场 <small>股票柜台</small></div>
+      <div class="indices">
+        <index-card v-for="r in result.indices" :key="r.code" :quote="r" :href="'#/hongkong/index/'+r.code"
+          :display-code="r.code" :title="indexTitle(r)"
+          :chart-option="r.minute?.points?.length>1 ? lineChart(r.minute,true) : null"
+          @open="$emit('stock',r.code)"></index-card>
+        <section class="idx hk-coverage" :title="busy?'同步中…':'最近获取 '+(result.at||'—')"><div><div class="idxname">港股市场 <small>股票柜台</small></div>
           <strong>{{result.total??'—'}}</strong><div class="quote">可用报价 {{result.quoted??'—'}} · 无报价 {{result.items.filter(r=>r.missing).length}}</div>
-          <small class="hk-index-time">{{busy?'同步中…':'最近获取 '+(result.at||'—')}}</small>
         </div></section>
       </div>
       <div class="visuals" v-if="traded.length">

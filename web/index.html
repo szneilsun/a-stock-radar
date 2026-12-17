@@ -179,24 +179,11 @@
           </button>
           <div class="index-strip">
           <div class="indices">
-            <a v-for="idx in data.indices.slice(0,4)" class="idx" :key="idx.code" :href="'#/index/'+idx.code" @click.prevent="indexDetail(idx.code)">
-              <div>
-                <div class="idxname">{{idx.name}} <small>{{idx.code.replace(/[^0-9]/g,'')}}</small></div>
-                <strong :class="tone(idx.pct)">{{num(idx.price)}}</strong>
-                <div :class="tone(idx.pct)" class="quote">
-                  <i-c :n="idx.pct>=0?'ArrowUpRight':'ArrowDownRight'" :s="16"></i-c>{{signed(idx.change)}}<b
-                    >{{pct(idx.pct)}}</b
-                  >
-                </div>
-              </div>
-              <chart
-                v-if="idx.spark?.length>1 && idx.sparkDate===idx.asof?.slice(0,10)"
-                :option="spark(idx)"
-                class="spark"
-                :title="idx.sparkDate+' 当日分时走势 · 更新至 '+idx.sparkTimes.at(-1)"
-              ></chart>
-              <small v-else class="spark-wait">{{idx.spark?.length?'等待下一分钟':'暂无分时'}}</small>
-            </a>
+            <index-card v-for="idx in data.indices.slice(0,4)" :key="idx.code" :quote="idx" :href="'#/index/'+idx.code"
+              :display-code="idx.code.replace(/[^0-9]/g,'')"
+              :chart-option="idx.spark?.length>1 && idx.sparkDate===idx.asof?.slice(0,10) ? spark(idx) : null"
+              :chart-title="idx.sparkDate+' 当日分时走势 · 更新至 '+(idx.sparkTimes?.at(-1)||'—')"
+              :wait-text="idx.spark?.length?'等待下一分钟':'暂无分时'" @open="indexDetail(idx.code)"></index-card>
           </div>
           <button class="index-toggle" :aria-expanded="indicesOpen" :title="indicesOpen?'收起指数':'展开全部指数'" @click="indicesOpen=!indicesOpen;if(indicesOpen)loadIndices()">
             <i-c n="ChevronDown" :s="22"></i-c>

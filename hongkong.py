@@ -15,7 +15,7 @@ import quotes
 
 _DIRECTORY = 'https://www.hkex.com.hk/eng/services/trading/securities/securitieslists/ListOfSecurities.xlsx'
 _NS = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
-_INDICES = ('hkHSI', 'hkHSCEI', 'hkHSTECH')
+_INDICES = {'hkHSI': '恒生指数', 'hkHSCEI': '恒生中国企业指数', 'hkHSTECH': '恒生科技指数'}
 _LOCK = threading.Lock()
 _CONNECT_LOCK = threading.Lock()
 _CN = timezone(timedelta(hours=8))
@@ -294,28 +294,37 @@ def chart_data(data_dir, symbol, kind='minute', force=False):
 
 
 def detail(data_dir, code, force=False):
-    if not re.fullmatch(r'\d{5}', code):
+    symbol = 'hk' + code
+    index_name = _INDICES.get(symbol)
+    if not index_name and not re.fullmatch(r'\d{5}', code):
         raise ValueError('港股代码无效')
     snapshot = _load(data_dir / 'hongkong.json')
-    if not snapshot.get('items'):
-        snapshot = query(data_dir)
-    row = next((r for r in snapshot.get('items', []) if r['code'] == code), None)
-    if row is None:
-        raise ValueError('未在当前港交所股票名录中找到该代码')
-    symbol = 'hk' + code
+    if index_name:
+        row = next((r for r in snapshot.get('indices', []) if r['code'] == code), {})
+    else:
+        if not snapshot.get('items'):
+            snapshot = query(data_dir)
+        row = next((r for r in snapshot.get('items', []) if r['code'] == code), None)
+        if row is None:
+            raise ValueError('未在当前港交所股票名录中找到该代码')
     with ThreadPoolExecutor(3) as pool:
         minute_job = pool.submit(chart_data, data_dir, symbol, 'minute', force)
         daily_job = pool.submit(chart_data, data_dir, symbol, 'daily', force)
         fresh = _batch([symbol]).get(symbol)
         minute, daily = minute_job.result(), daily_job.result()
     quote = dict(row)
+    if fresh:
+        quote.update({k:v for k,v in fresh.items() if k != 'currency' or v})
+        quote['missing'] = False
+    if index_name:
+        quote.pop('minute', None)
+        quote.update(code=code, name=index_name, instrumentType='index', missing=quote.get('price') is None)
+        return dict(quote=quote, quoteStale=not bool(fresh), minute=minute, daily=daily,
+                    source='腾讯公开行情', message='指数以点位展示；公开行情可能延迟。')
     connect, connect_stale = connect_membership(data_dir)
     quote['stockConnect'] = code in connect.get('items', []) if connect.get('items') else None
     quote['connectStale'] = connect_stale
     quote['connectDates'] = connect.get('dates', [])
     quote['connectSource'] = connect.get('source', '')
-    if fresh:
-        quote.update({k:v for k,v in fresh.items() if k != 'currency' or v})
-        quote['missing'] = False
     return dict(quote=quote, quoteStale=not bool(fresh), minute=minute, daily=daily,
                 source='港交所股票名录 · 腾讯公开行情', message='公开行情可能延迟；日K为不复权价格。')
