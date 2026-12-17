@@ -1,0 +1,16 @@
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const source = fs.readFileSync(path.join(__dirname, '../web/app.js'), 'utf8');
+const definitions = source.slice(source.indexOf('const fields ='), source.indexOf('const boards ='));
+const computed = source.match(/    columns\(\) \{([\s\S]*?)\n    \},\n    filtered/)[1];
+const context = vm.createContext({});
+vm.runInContext(definitions + "\nconst darkCols = ''; const indicator = ''; this.columns = function() {" + computed + '};', context);
+const columns = context.columns.call({tab:0});
+assert.deepEqual(Array.from(columns[0]), ['name', '股票名称']);
+assert.deepEqual(Array.from(columns[1]), ['sector', '行业']);
+assert.equal(columns.filter(([key]) => key === 'sector').length, 1);
+assert.equal(columns.length, 10, 'move the existing industry field, do not duplicate it');
+assert.equal(context.columns.call({tab:4}).find(([key]) => key === 'sector')[1], '所属板块');
+console.log('PASS: market overview industry immediately follows stock name with no duplicate column; watchlist unchanged.');
