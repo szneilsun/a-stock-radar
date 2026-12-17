@@ -1,8 +1,7 @@
-// US shares reuse the same chart, paging and quote presentation as HK shares.
-let usRequest = null;
+// US shares reuse chart presentation, with an independent 60-second cache.
+const usMarketCache = createMarketCache(60000);
 function fetchUSMarket(force = false) {
-  if (!usRequest) usRequest = api('usmarket' + (force ? '?refresh=1' : '')).finally(() => { usRequest = null; });
-  return usRequest;
+  return usMarketCache.get('market', 'usmarket', force);
 }
 const usMarket = {
   ...hongKongMarket,
@@ -104,11 +103,11 @@ const usMarket = {
     },
     async loadDetail(code, force=false) {
       const sequence=++this.detailSequence;
-      if(!code||this.detailData?.quote?.code!==code)this.detailData=null;
+      if(!code||this.detailData?.quote?.code!==code)this.detailData=usMarketCache.peek('detail:'+code);
       this.detailError='';this.detailBusy=!!code;
       if(!code)return;
       try {
-        const result=await api('usmarket/detail?code='+encodeURIComponent(code)+(force?'&refresh=1':''));
+        const result=await usMarketCache.get('detail:'+code,'usmarket/detail?code='+encodeURIComponent(code),force);
         if(result.error)throw Error(result.error);
         if(sequence===this.detailSequence)this.detailData=Vue.markRaw(result);
       } catch(e) {if(sequence===this.detailSequence)this.detailError=e.message||'美股详情读取失败';}
@@ -117,6 +116,8 @@ const usMarket = {
     async refresh(force=false) {
       if(this.initialCode)return this.loadDetail(this.initialCode,force);
       if(this.busy)return;
+      const cached=usMarketCache.peek('market');
+      if(cached)this.result=Vue.markRaw(cached);
       this.busy=true;
       try {
         this.result=Vue.markRaw(await fetchUSMarket(force));

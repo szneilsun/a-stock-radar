@@ -1,8 +1,36 @@
-// Share in-flight requests between the header search and the HK market view.
-let hkRequest = null;
+// Page-session cache shared by search, market views and detail pages.
+// Keep old values visible during revalidation; never persist quotes as live data.
+function createMarketCache(ttl, limit = 100) {
+  const entries = new Map();
+  return {
+    peek(key) { return entries.get(key)?.value || null; },
+    get(key, path, force = false) {
+      let entry = entries.get(key);
+      if (entry?.request) return entry.request;
+      if (!force && entry?.value && Date.now() < entry.expires) return Promise.resolve(entry.value);
+      if (!entry) { entry = {}; entries.set(key, entry); }
+      entry.request = api(path + (force ? (path.includes('?') ? '&' : '?') + 'refresh=1' : ''))
+        .then(value => {
+          if (value.error) throw Error(value.error);
+          // Do not discard a usable snapshot for an empty failed backend response.
+          if (entry.value?.items?.length && value.stale && !value.items?.length) throw Error(value.message || '行情更新失败');
+          entry.value = value;
+          entry.expires = Date.now() + (value.stale || value.quoteStale || value.minute?.stale || value.daily?.stale ? 5000 : ttl);
+          return value;
+        }).finally(() => {
+          entry.request = null;
+          for (const [oldKey, old] of entries) {
+            if (entries.size <= limit) break;
+            if (oldKey !== key && !old.request) entries.delete(oldKey);
+          }
+        });
+      return entry.request;
+    },
+  };
+}
+const hkMarketCache = createMarketCache(30000);
 function fetchHongKong(force = false) {
-  if (!hkRequest) hkRequest = api('hongkong' + (force ? '?refresh=1' : '')).finally(() => { hkRequest = null; });
-  return hkRequest;
+  return hkMarketCache.get('market', 'hongkong', force);
 }
 const hkMinuteSlots = [[570, 720], [780, 970]].flatMap(([start, end]) =>
   Array.from({length:end - start + 1}, (_, i) => new Date((start + i) * 60000).toISOString().slice(11, 16)),
@@ -105,16 +133,16 @@ const hongKongMarket = {
     // HK trades past the A-share close and follows a different holiday calendar.
     this.timer = setInterval(() => { if (this.auto && !document.hidden) { if (this.initialCode) this.loadDetail(this.initialCode); else this.refresh(); } }, 30000);
   },
-  beforeUnmount() { clearInterval(this.timer); },
+  beforeUnmount() { clearInterval(this.timer); ++this.detailSequence; },
   methods: {
     openStock(code) { location.hash = '#/hongkong/' + code; },
     async loadDetail(code, force = false) {
       const sequence = ++this.detailSequence;
-      if (!code || this.detailData?.quote?.code !== code) this.detailData = null;
+      if (!code || this.detailData?.quote?.code !== code) this.detailData = hkMarketCache.peek('detail:' + code);
       this.detailError = ''; this.detailBusy = !!code;
       if (!code) return;
       try {
-        const result = await api('hongkong/detail?code=' + encodeURIComponent(code) + (force ? '&refresh=1' : ''));
+        const result = await hkMarketCache.get('detail:' + code, 'hongkong/detail?code=' + encodeURIComponent(code), force);
         if (sequence === this.detailSequence) this.detailData = Vue.markRaw(result);
       } catch (e) { if (sequence === this.detailSequence) this.detailError = e.message || '港股详情读取失败'; }
       finally { if (sequence === this.detailSequence) this.detailBusy = false; }
@@ -142,6 +170,8 @@ const hongKongMarket = {
     async refresh(force = false) {
       if (this.initialCode) return this.loadDetail(this.initialCode, force);
       if (this.busy) return;
+      const cached = hkMarketCache.peek('market');
+      if (cached) this.result = Vue.markRaw(cached);
       this.busy = true;
       try {
         this.result = Vue.markRaw(await fetchHongKong(force));
