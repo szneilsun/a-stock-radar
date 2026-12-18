@@ -292,13 +292,13 @@ const hongKongMarket = {
           <button class="box" @click="refresh(true)" :disabled="busy" title="刷新港股"><i-c n="RefreshCw" :class="{spin:busy}"></i-c></button>
         </div>
         <div class="scroll"><table><thead><tr>
-          <th class="left"><button @click="rank('code')">股票名称<i-c :s="13" n="ArrowUpDown"></i-c></button></th><th>行业 / 板块 / 币种</th>
+          <th class="left"><button @click="rank('code')">股票名称<i-c :s="13" n="ArrowUpDown"></i-c></button></th>
           <th v-for="[key,label] in [['price','最新价'],['pct','涨跌幅'],['change','涨跌额'],['amount','成交额（原币）'],['volume','成交量（股）'],['turnover','换手率'],['totalCap','总市值（原币）']]" ><button @click="rank(key)">{{label}}<i-c :s="13" :n="sort===key?(dir<0?'ArrowDown':'ArrowUp'):'ArrowUpDown'" :class="{selected:sort===key}"></i-c></button></th>
-          <th>每手股数</th><th>行情时间 / 状态</th>
+          <th>行业 / 板块 / 币种</th><th>每手股数</th><th>行情时间 / 状态</th>
         </tr></thead><tbody><tr v-for="r in visible" :key="r.code">
           <td class="left"><button class="hk-list-star" :class="{gold:favorites.includes(r.code)}" :aria-label="(favorites.includes(r.code)?'移出自选 ':'加入自选 ')+r.name" :aria-pressed="favorites.includes(r.code)" @click.stop="$emit('favorite',r.code)"><i-c n="Star" :s="15" :class="{gold:favorites.includes(r.code)}"></i-c></button><a :href="'#/hongkong/'+r.code" :aria-label="'查看港股详情 '+r.name" @click.prevent="$emit('stock',r.code)"><b>{{r.name}}</b><small>{{r.code}}</small></a></td>
-          <td>{{r.sector||'未分类'}} / {{r.board.includes('GEM')?'GEM':r.board.includes('Main Board')?'主板':r.board}} / {{r.currency||'—'}}</td>
           <td v-for="key in ['price','pct','change','amount','volume','turnover','totalCap']" :class="['pct','change'].includes(key)?tone(r[key]):''">{{value(r,key)}}</td>
+          <td>{{r.sector||'未分类'}} / {{r.board.includes('GEM')?'GEM':r.board.includes('Main Board')?'主板':r.board}} / {{r.currency||'—'}}</td>
           <td>{{r.lot||'—'}}</td><td>{{r.missing?'暂无报价（停牌或接口缺失等）':r.asof}}</td>
         </tr></tbody></table></div>
         <p v-if="!rows.length">{{busy?'正在同步港股数据…':'暂无匹配的港股数据'}}</p>
@@ -321,11 +321,21 @@ const hongKongFavorites = {
       return this.codes.map(code => quotes.get(code) || {code, name:code});
     },
   },
-  methods: { tone: v => tone(v), value(row, key) { return Number.isFinite(row[key]) ? (key==='pct'?pct(row[key]):num(row[key])) : '—'; } },
+  methods: {
+    tone: v => tone(v),
+    value(row, key) {
+      const n = row[key];
+      if (!Number.isFinite(n)) return '—';
+      if (['amount','volume','floatCap','totalCap'].includes(key)) return money(n);
+      if (key === 'pct') return pct(n);
+      if (key === 'turnover') return num(n, '%');
+      return n.toFixed(3);
+    },
+  },
   template: `<section class="hk-favorites" aria-label="港股自选">
     <div class="cap line flex"><h2>港股自选</h2><small>{{codes.length}} 只 · 港元 / 柜台原币</small><div class="push"></div><button class="box" :disabled="busy" @click="$emit('refresh')"><i-c n="RefreshCw" :s="14" :class="{spin:busy}"></i-c>刷新港股</button></div>
     <p class="sample-scope">港股独立展示，不参与 A 股资金指标和智能盯盘。{{busy?'正在更新行情…':'报价时间以各股票为准，未获取到报价时显示 —。'}}</p>
-    <div class="scroll"><table><thead><tr><th class="left">名称/代码</th><th>行业</th><th>最新价</th><th>涨跌幅</th><th>币种</th><th>行情时间</th></tr></thead>
-      <tbody><tr v-for="r in rows" :key="r.code" @click="$emit('stock',r.code)"><td class="left"><a :href="'#/hongkong/'+r.code" @click.prevent.stop="$emit('stock',r.code)"><b>{{r.name}}</b><small>{{r.code}}.HK</small></a><button class="watch-star" :aria-label="'移出自选 '+r.name" @click.stop="$emit('favorite',r.code)"><i-c n="Star" :s="14" class="gold"></i-c></button></td><td>{{r.sector||'—'}}</td><td>{{value(r,'price')}}</td><td :class="tone(r.pct)">{{value(r,'pct')}}</td><td>{{r.currency||'—'}}</td><td>{{r.asof||'暂无报价'}}</td></tr></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th class="left">名称/代码</th><th>最新价</th><th>涨跌幅</th><th>涨跌额</th><th>成交额</th><th>成交量（股）</th><th>换手率</th><th>流通市值</th><th>总市值</th><th>所属板块</th><th>今开</th><th>最高</th><th>最低</th><th>昨收</th><th>币种</th><th>行情时间</th></tr></thead>
+      <tbody><tr v-for="r in rows" :key="r.code" @click="$emit('stock',r.code)"><td class="left"><a :href="'#/hongkong/'+r.code" @click.prevent.stop="$emit('stock',r.code)"><b>{{r.name}}</b><small>{{r.code}}.HK</small></a><button class="watch-star" :aria-label="'移出自选 '+r.name" @click.stop="$emit('favorite',r.code)"><i-c n="Star" :s="14" class="gold"></i-c></button></td><td v-for="key in ['price','pct','change','amount','volume','turnover','floatCap','totalCap']" :key="key" :class="['pct','change'].includes(key)?tone(r[key]):''">{{value(r,key)}}</td><td>{{r.sector||'—'}}</td><td v-for="key in ['open','high','low','previous']" :key="key">{{value(r,key)}}</td><td>{{r.currency||'—'}}</td><td>{{r.asof||'暂无报价'}}</td></tr></tbody></table></div>
   </section>`,
 };

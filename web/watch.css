@@ -243,3 +243,17 @@
   display: block;
   margin: 2px 0 0;
 }
+.watch-page .hk-favorites table {
+  min-width: 1800px;
+  table-layout: auto;
+}
+.watch-page .hk-favorites th,
+.watch-page .hk-favorites td {
+  white-space: nowrap;
+}
+.watch-page .hk-favorites .left {
+  min-width: 148px;
+}
+@media (max-width: 760px) {
+  .watch-page .hk-favorites .left { min-width: 112px; }
+}

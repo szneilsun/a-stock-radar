@@ -40,3 +40,16 @@ assert.ok(!favorites.template.includes('class="fav"'));
 assert.match(favorites.template, /<td class="left">.*<small>{{r.code}}.HK<\/small>.*class="watch-star"/);
 
 assert.ok(!market.template.includes('<b :class="tone(r.pct)">{{r.name}}</b>'));
+
+assert.match(favorites.template, /<th>总市值<\/th><th>所属板块<\/th><th>今开<\/th>/);
+for (const key of ['amount','volume','turnover','floatCap','totalCap','open','high','low','previous'])
+  assert.ok(favorites.template.includes("'"+key+"'"),key);
+assert.equal(favorites.methods.value({price:10.04},'price'),'10.040');
+assert.equal(favorites.methods.value({amount:NaN},'amount'),'—');
+
+assert.match(favorites.template, /'floatCap','totalCap'\]"[^]*?{{r.sector\|\|'—'}}[^]*?\['open','high','low','previous'\]/);
+
+const marketTable = market.template.slice(market.template.indexOf('<div class="scroll"><table>'));
+assert.ok(marketTable.indexOf("['totalCap','总市值（原币）']") < marketTable.indexOf('<th>行业 / 板块 / 币种</th>'));
+assert.ok(marketTable.indexOf("['price','pct','change','amount','volume','turnover','totalCap']") < marketTable.indexOf("{{r.sector||'未分类'}}"));
+assert.ok(marketTable.indexOf("{{r.sector||'未分类'}}") < marketTable.indexOf("{{r.lot||'—'}}"));

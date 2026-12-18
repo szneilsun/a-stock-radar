@@ -105,7 +105,7 @@ const fields = {
 };
 const cols = (str) => str.split(' ').map((k) => [k, fields[k]]);
 const core = 'name price pct ';
-const overview = 'name sector price pct change amount turnover dark activity gs';
+const overview = 'name price pct change amount turnover floatCap sector dark activity gs';
 const boards = {
   all: '全部市场',
   sh: '沪市',
@@ -910,8 +910,7 @@ const app = createApp({
     },
     columns() {
       if (this.tab === 4) return cols('name price pct amount main turnover floatCap totalCap sector pct5 pct10 dark dark3 dark5 activity gs');
-      return cols([overview, darkCols, indicator, indicator][this.tab]).map(([key, label]) =>
-        [key, this.tab === 0 && key === 'sector' ? '行业' : label]);
+      return cols([overview, darkCols, indicator, indicator][this.tab]);
     },
     filtered() {
       let list = this.tab === 0 || this.tab === 4 ? this.boardStocks : this.data.stocks;
