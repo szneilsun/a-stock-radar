@@ -331,3 +331,9 @@ header {
   justify-content: center;
   flex-shrink: 0;
 }
+
+/* The market and watchlist share a search field and the header's recent selections. */
+.list-search { position: relative; }
+.list-search .global-search-menu { z-index: 40; }
+.list-search .global-search-menu button:hover,
+.list-search .global-search-menu button:focus-visible { background: var(--soft); }

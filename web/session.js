@@ -2,16 +2,16 @@ const sessionNews = {
   props: ['auto'],
   emits: ['stock', 'index'],
   data: () => ({
-    report: null, news: null, topic: '', search: '', morningOnly: false, side: 'up',
+    day: '', serial: 0, report: null, news: null, topic: '', search: '', morningOnly: false, side: 'up',
     loading: false, fetching: false, marketError: '', newsError: '',
   }),
   mounted() {
     this.refresh();
     this.timer = marketTimer(() => {
-      if (this.auto) this.refresh();
+      if (this.auto && !this.day) this.refresh();
     });
   },
-  beforeUnmount() { clearInterval(this.timer); },
+  beforeUnmount() { ++this.serial; clearInterval(this.timer); },
   computed: {
     current() { return this.report?.current; },
     morning() { return this.report?.morning; },
@@ -55,39 +55,63 @@ const sessionNews = {
     pct: v => pct(v),
     money: v => money(v),
     tone: v => tone(v),
+    changeDay(day) {
+      this.day = day;
+      ++this.serial;
+      this.loading = this.fetching = false;
+      this.report = this.news = null;
+      this.topic = this.search = '';
+      this.refresh();
+    },
     refresh(force = false) {
       this.loadMarket();
       this.loadNews(force);
     },
     async loadMarket() {
       if (this.loading) return;
+      const serial = this.serial;
       this.loading = true;
       try {
-        this.report = await api('session');
+        const report = await api('session' + (this.day ? '?date=' + this.day : ''));
+        if (serial !== this.serial) return;
+        this.report = report;
         this.marketError = '';
-      } catch (e) { this.marketError = '行情更新失败：' + e.message; }
-      finally { this.loading = false; }
+      } catch (e) { if (serial === this.serial) this.marketError = '行情更新失败：' + e.message; }
+      finally { if (serial === this.serial) this.loading = false; }
     },
     async loadNews(force) {
       if (this.fetching) return;
+      const serial = this.serial;
       this.fetching = true;
       try {
-        this.news = await api('session-news' + (force ? '?refresh=1' : ''));
+        const params = new URLSearchParams();
+        if (this.day) params.set('date', this.day);
+        if (force && !this.day) params.set('refresh', '1');
+        const news = await api('session-news' + (params.size ? '?' + params : ''));
+        if (serial !== this.serial) return;
+        this.news = news;
         if (!this.topics.includes(this.topic)) this.topic = '';
         this.newsError = '';
-      } catch (e) { this.newsError = '新闻更新失败：' + e.message; }
-      finally { this.fetching = false; }
+      } catch (e) { if (serial === this.serial) this.newsError = '新闻更新失败：' + e.message; }
+      finally { if (serial === this.serial) this.fetching = false; }
     },
   },
   template: `<main class="wrap recap session">
     <div class="title line flex">
-      <h1>盘中新闻</h1><span>{{report?.day}}</span>
+      <h1>盘中新闻</h1>
+      <select :value="day" @change="changeDay($event.target.value)" aria-label="选择盘中报告日期">
+        <option value="">最新{{!day&&report?.day?' · '+report.day:''}}</option>
+        <option v-for="date in report?.dates||[]" :key="date" :value="date">{{date}}</option>
+        <option v-if="day&&!report?.dates?.includes(day)" :value="day">{{day}}</option>
+      </select>
       <div class="push"></div><small v-if="current">行情截至 {{current.asof.slice(11)}}</small>
       <button class="box" title="刷新盘中新闻" aria-label="刷新盘中新闻" :disabled="loading||fetching" @click="refresh(true)">
         <i-c n="RefreshCw" :class="{spin:loading||fetching}"></i-c>刷新
       </button>
     </div>
+    <p v-if="day" class="sample-scope">历史存档 · 仅展示当日实际留存的数据，不随实时行情更新。</p>
     <div class="warning" v-if="marketError">{{marketError}}</div>
+    <p v-if="news?.message" class="sample-scope">{{news.message}}</p>
     <section class="recap-sheet">
       <div class="recap-intro">
         <h2>{{headline}}</h2>
@@ -97,7 +121,7 @@ const sessionNews = {
           <template v-if="morning.strong.length">{{morning.strong.map(s=>s.name).join('、')}}领涨。</template></template>
           <template v-else>按上午指数分时汇总，未留存早盘个股快照。</template>
         </p>
-        <p v-else>{{loading?'正在获取行情…':'暂无当日早盘分时，新闻单独更新。'}}</p>
+        <p v-else>{{loading?'正在获取行情…':'暂无该日早盘分时，新闻单独更新。'}}</p>
       </div>
       <div class="recap-indices" v-if="indices.length">
         <button v-for="i in indices" :key="i.code" @click="$emit('index',i.code)">

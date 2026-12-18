@@ -22,7 +22,7 @@
     <script src="/echarts.min.js"></script>
   </head>
   <body>
-    <div id="app" v-cloak @click="conceptOpen=false;globalSearchOpen=false">
+    <div id="app" v-cloak @click="conceptOpen=false;globalSearchOpen=false;listSearchOpen=false">
       <header>
         <div class="wrap bar">
           <button class="brand" @click="go(0)"><img src="/signal.png" width="32" height="32" alt="">资金雷达</button>
@@ -41,13 +41,14 @@
                 <input ref="globalSearchInput" v-model="globalQuery" type="search" placeholder="名称 / 代码 / 拼音缩写" aria-label="搜索个股代码、名称或拼音首字母"
                   role="combobox" aria-autocomplete="list" aria-controls="global-stock-results" :aria-expanded="globalSearchOpen"
                   :aria-activedescendant="globalSearchOpen&&globalResults.length?'global-stock-'+globalSearchIndex:undefined"
-                  autocomplete="off" @focus="globalSearchOpen=true;loadHkSearch();loadUSSearch()" @input="globalSearchIndex=0;globalSearchOpen=true" @keydown="globalSearchKey" />
+                  autocomplete="off" @focus="globalSearchIndex=0;globalSearchOpen=true;loadHkSearch();loadUSSearch()" @input="globalSearchIndex=0;globalSearchOpen=true" @keydown="globalSearchKey" />
               </div>
               <div v-if="globalSearchOpen" class="global-search-menu">
                 <small v-if="!globalQuery.trim()">支持 A股 / 港股 / 美股名称、代码（如 00700、AAPL、US:NVDA）；拼音首字母仅 A股</small>
                 <small v-if="hkSearchBusy">港股索引加载中…</small><small v-else-if="hkSearchError">港股索引暂不可用，可输入五位代码跳转；重新聚焦可重试。</small>
                 <small v-if="usSearchBusy">美股索引加载中…</small><small v-else-if="usSearchError">美股索引暂不可用，可输入美股代码跳转；重新聚焦可重试。</small>
-                <small v-if="globalResults.length" role="status">共 {{globalResults.length}} 条匹配结果，可滚动查看</small>
+                <small v-if="!globalQuery.trim()&&globalResults.length" role="status">最近查看 · 最多保留 5 条</small>
+                <small v-if="globalQuery.trim()&&globalResults.length" role="status">共 {{globalResults.length}} 条匹配结果，可滚动查看</small>
                 <div ref="globalSearchResults" id="global-stock-results" role="listbox" aria-label="个股搜索结果">
                   <button v-for="(row,i) in globalResults" :key="row.code" :id="'global-stock-'+i" role="option" :aria-selected="i===globalSearchIndex"
                     :class="{selected:i===globalSearchIndex}" @mousedown.prevent @click="chooseGlobalStock(row.code)" @mouseenter="globalSearchIndex=i">
@@ -394,14 +395,21 @@
                 <small v-if="conceptDate">东方财富 · {{conceptDate}}</small>
               </div>
             </div>
-            <label class="search"
-              ><i-c n="Search"></i-c
-              ><input
-                type="search"
-                v-model.trim="q"
-                @keyup.enter="openSearch"
+            <div class="search list-search" @click.stop @focusout="leaveListSearch">
+              <i-c n="Search"></i-c>
+              <input type="search" v-model.trim="q" @keyup.enter="openSearch"
+                @focus="listSearchOpen=true" @input="listSearchOpen=true" @keydown.esc.stop="listSearchOpen=false"
                 :placeholder="tab===4?'搜索添加自选股':'名称 / 代码 / 拼音缩写'"
-            /></label>
+                aria-label="搜索个股列表" :aria-expanded="listSearchOpen&&!q&&listSearchHistory.length>0" aria-controls="list-search-history" />
+              <div v-if="listSearchOpen&&!q&&listSearchHistory.length" id="list-search-history" class="global-search-menu">
+                <small>最近查看 · 点击进入详情</small>
+                <div role="group" aria-label="最近搜索的 A 股">
+                  <button v-for="row in listSearchHistory" :key="row.code" type="button" @mousedown.prevent @click="chooseListHistory(row.code)">
+                    <span><b>{{row.name}}</b><small>{{row.code}} · A股</small></span><i-c n="ChevronRight" :s="14"></i-c>
+                  </button>
+                </div>
+              </div>
+            </div>
             <button class="box" title="导出当前筛选结果" @click="download" :disabled="!filtered.length||(tab===4&&watchLoading)">
               <i-c n="Download"></i-c>导出
             </button>
@@ -440,7 +448,7 @@
               <tbody>
                 <tr v-for="r in pageRows" :key="r.code" @click="detail(r.code)">
                   <td v-if="tab!==4" class="fav">
-                    <button v-if="!r.code.startsWith('920')" @click.stop="toggle(r.code)" :title="watch.includes(r.code)?'移出自选':'加入自选'">
+                    <button @click.stop="toggle(r.code)" :title="watch.includes(r.code)?'移出自选':'加入自选'">
                       <i-c n="Star" :class="{gold:watch.includes(r.code)}"></i-c>
                     </button>
                   </td>
@@ -450,7 +458,7 @@
                         <button :disabled="!watchCanMove(r.code,-1)" :aria-label="'上移 '+(r.name||r.code)" title="上移" @click.stop="moveWatch(r.code,-1)"><i-c n="ArrowUp" :s="13"></i-c></button>
                         <button :disabled="!watchCanMove(r.code,1)" :aria-label="'下移 '+(r.name||r.code)" title="下移" @click.stop="moveWatch(r.code,1)"><i-c n="ArrowDown" :s="13"></i-c></button>
                       </span><a :href="'#/stock/'+r.code" @click.prevent.stop="detail(r.code)"><b>{{r.name||r.code}}</b></a><small>{{r.code}}</small>
-                      <button v-if="tab===4&&!r.code.startsWith('920')" class="watch-star" @click.stop="toggle(r.code)" :title="watch.includes(r.code)?'移出自选':'加入自选'">
+                      <button v-if="tab===4" class="watch-star" @click.stop="toggle(r.code)" :title="watch.includes(r.code)?'移出自选':'加入自选'">
                         <i-c n="Star" :s="14" :class="{gold:watch.includes(r.code)}"></i-c>
                       </button></template
                     ><template v-else>{{format(r,key)}}</template>
@@ -634,7 +642,7 @@
                   <a v-if="listing.board" :href="'#/board/'+listing.board" @click.prevent="openBoard(listing.board)" :title="'查看'+boards[listing.board]+'全部股票'">{{listing.label}}</a>
                 </div>
                 <div class="push"></div>
-                <button v-if="!isIndex&&!code.startsWith('920')" class="box" @click="toggle(code)">
+                <button v-if="!isIndex" class="box" @click="toggle(code)">
                   <i-c n="Star" :class="{gold:watch.includes(code)}"></i-c
                   >{{watch.includes(code)?'已自选':'加自选'}}
                 </button>

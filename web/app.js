@@ -9,6 +9,18 @@ function stockMatch(row, query, ...extra) {
     )
   );
 }
+// Save identifiers and names only; historical quotes must not appear as live prices.
+function readSearchHistory() {
+  try {
+    const rows = JSON.parse(localStorage.getItem('radarSearchHistory') || '[]');
+    if (!Array.isArray(rows)) return [];
+    const seen = new Set();
+    return rows.filter(r => r && typeof r.code === 'string' &&
+      /^(?:\d{5,6}|[A-Z][A-Z0-9.\-]{0,14})$/.test(r.code) &&
+      !seen.has(r.code) && seen.add(r.code)).slice(0, 5)
+      .map(r => ({code:r.code, name:typeof r.name === 'string' ? r.name : r.code}));
+  } catch { return []; }
+}
 const red = '#e74850',
   green = '#079b79',
   gray = '#97a2b2';
@@ -250,14 +262,14 @@ function minuteOption({ points, previous }) {
       },
     },
     grid: [
-      { top: 14, height: 202 },
-      { top: 264, height: 68 },
-      { top: 400, height: 150 },
+      { top: 14, height: 280 },
+      { top: 342, height: 100 },
+      { top: 510, height: 150 },
     ].map((g) => ({ ...g, left: 51, right: 49 })),
     title: [
-      { text: '成交量（手）', top: 230, left: 0, textStyle: { fontSize: 11, color: '#758396' } },
+      { text: '成交量（手）', top: 308, left: 0, textStyle: { fontSize: 11, color: '#758396' } },
       {
-        text: 'MACDFS(12,26,9)', top: 354, left: 0,
+        text: 'MACDFS(12,26,9)', top: 464, left: 0,
         subtext: latestMacd
           ? `{dif|DIF ${macdNum(latestMacd.dif)}}  {dea|DEA ${macdNum(latestMacd.dea)}}  {macd|MACD ${macdNum(latestMacd.macd)}}`
           : '',
@@ -396,6 +408,8 @@ const app = createApp({
     hkSearchItems: [],
     hkSearchBusy: false,
     hkSearchError: false,
+    listSearchOpen: false,
+    globalHistory: readSearchHistory(),
     globalQuery: '',
     globalSearchOpen: false,
     globalSearchIndex: 0,
@@ -487,11 +501,21 @@ const app = createApp({
     formulaSyncBusy: false,
   }),
   computed: {
+    listSearchHistory() {
+      return (this.globalHistory || []).filter(r => /^\d{6}$/.test(r.code)).map(saved => ({
+        ...saved, ...(this.listedStocks || []).find(r => r.code === saved.code),
+      }));
+    },
     globalResults() {
       const raw = this.globalQuery.trim().toLowerCase();
       const hkOnly = /^hk|\.hk$/.test(raw);
       const usOnly = /^us:/.test(raw);
       const q = raw.replace(/^hk/, '').replace(/\.hk$/, '').replace(/^us:/, '');
+      if (!raw) return (this.globalHistory || []).map(saved => {
+        const market = /^\d{5}$/.test(saved.code) ? 'HK' : /^[A-Z]/.test(saved.code) ? 'US' : 'A';
+        const items = market === 'HK' ? this.hkSearchItems : market === 'US' ? this.usSearchItems : this.listedStocks;
+        return {...saved, ...(items || []).find(r => r.code === saved.code), market};
+      });
       if (!q) return [];
       const hk = (this.hkSearchItems || []).map((r) => ({...r, market:'HK'}));
       const us = (this.usSearchItems || []).map(r=>({...r,market:'US'}));
@@ -1246,6 +1270,7 @@ const app = createApp({
   methods: {
     chooseGlobalStock(code) {
       if (!code) return;
+      this.rememberSearchStock(code);
       this.globalSearchOpen = false;
       this.globalQuery = '';
       this.globalSearchIndex = 0;
@@ -1255,6 +1280,20 @@ const app = createApp({
       }
       else if (/^[A-Z][A-Z0-9.\-]{0,14}$/.test(code)) this.openUSStock(code);
       else this.detail(code);
+    },
+    rememberSearchStock(code) {
+      const row = this.globalResults.find(r => r.code === code) || this.listedStocks.find(r => r.code === code);
+      const saved = (this.globalHistory || []).find(r => r.code === code);
+      this.globalHistory = [{code, name:row?.name || saved?.name || code}, ...(this.globalHistory || []).filter(r => r.code !== code)].slice(0, 5);
+      try { localStorage.setItem('radarSearchHistory', JSON.stringify(this.globalHistory)); } catch {}
+    },
+    chooseListHistory(code) {
+      this.listSearchOpen = false;
+      this.rememberSearchStock(code);
+      this.detail(code);
+    },
+    leaveListSearch(event) {
+      if (!event.currentTarget.contains(event.relatedTarget)) this.listSearchOpen = false;
     },
     async loadUSSearch() {
       if (this.usSearchBusy || this.usSearchItems.length) return;
@@ -1485,6 +1524,7 @@ const app = createApp({
       this.page = 1;
     },
     openSearch() {
+      this.listSearchOpen = false;
       if (!this.tab && this.board === 'all' && !this.sector && !this.concept && /^920\d{3}$/.test(this.q))
         return this.detail(this.q);
       if (this.filtered.length) this.detail(this.filtered[0].code);
@@ -1595,6 +1635,8 @@ const app = createApp({
       this.route();
     },
     detail(code) {
+      if (this.q) this.rememberSearchStock(code);
+      this.listSearchOpen = false;
       history.replaceState({ ...history.state, scroll: window.scrollY }, '', location.href);
       history.pushState({ fromList: true }, '', `#/stock/${code}`);
       this.route();

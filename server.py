@@ -208,6 +208,7 @@ def sync(key):
                 morning = intranews.market(result)
                 if morning:
                     save(DATA / "morning.json", morning)
+            pool.submit(session_report, snapshot=result)
             if result["asof"][11:16] >= "15:00":
                 pool.submit(close_review, "", False, result)
             if sum("openedDown" in s for s in result["stocks"]) > 3000:
@@ -408,13 +409,25 @@ def formula_records(code):
     return merged
 
 
-def session_report():
-    snap = cache()
+def session_dates():
+    return sorted({p.stem[15:] for p in DATA.glob("session-report-????-??-??.json")}, reverse=True)
+
+
+def session_report(day="", snapshot=None):
+    today = now().strftime("%Y-%m-%d")
+    if day and day != today:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            raise ValueError("日期格式不正确")
+        report = load(DATA / f"session-report-{day}.json", None)
+        if not report:
+            raise ValueError("该日没有盘中报告存档")
+        return dict(report, dates=session_dates(), historical=True)
+    snap = snapshot or cache()
     stamp = now().strftime("%Y-%m-%d %H:%M:%S")
     day = stamp[:10]
     result = dict(day=day, now=stamp, indices=[], morning=None, current=None, outlook=None)
     if snap["asof"][:10] != day or snap["asof"][11:16] < "09:30" or snap["asof"] > stamp:
-        return result
+        return dict(result, dates=session_dates(), historical=False)
     current = intranews.market(snap)
     morning = current if snap["asof"][11:16] < "13:00" else load(DATA / "morning.json", None)
     if morning and morning["asof"][:10] != day:
@@ -424,18 +437,33 @@ def session_report():
     if sh and sh.get("asof", "")[:10] == day and sh["asof"][11:16] >= "13:00":
         result["latestSh"] = dict(price=sh["price"], clock=sh["asof"][11:16])
     result.update(indices=indices, morning=morning, current=current, outlook=intranews.outlook(indices, morning))
-    return result
+    save(DATA / f"session-report-{day}.json", result)
+    return dict(result, dates=session_dates(), historical=False)
 
 
-def session_news(force):
+def session_news(force, day=""):
+    if day and day != now().strftime("%Y-%m-%d"):
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            raise ValueError("日期格式不正确")
+        saved = load(DATA / f"session-headlines-{day}.json", None)
+        if saved:
+            return saved
+        legacy = load(DATA / "session-news.json", {})
+        if legacy.get("updated", "")[:10] == day:
+            return legacy
+        return dict(items=[], updated="", message="该日未留存新闻存档")
     with headlines_lock:
         stamp = now().strftime("%Y-%m-%d %H:%M")
         path = DATA / "session-news.json"
         old = load(path, {})
+        old_day = old.get("updated", "")[:10]
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", old_day):
+            save(DATA / f"session-headlines-{old_day}.json", old)
         if not force and old.get("updated", "")[:10] == stamp[:10] and time.time() - path.stat().st_mtime < live_ttl():
             return old
         result = intranews.headlines(stamp, old.get("items", []))
         save(path, result)
+        save(DATA / f"session-headlines-{stamp[:10]}.json", result)
         return result
 
 
@@ -822,9 +850,10 @@ class Handler(BaseHTTPRequestHandler):
             query = parse_qs(route.query)
             return self.reply(dashboard(query.get("date", [None])[0], query.get("since", [None])[0]))
         elif p == "/api/session":
-            return self.reply(session_report())
+            return self.reply(session_report(parse_qs(route.query).get("date", [""])[0]))
         elif p == "/api/session-news":
-            return self.reply(session_news("refresh" in parse_qs(route.query)))
+            query = parse_qs(route.query)
+            return self.reply(session_news("refresh" in query, query.get("date", [""])[0]))
         elif p == "/api/recap":
             query = parse_qs(route.query)
             return self.reply(close_review(query.get("date", [""])[0], "refresh" in query))

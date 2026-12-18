@@ -33,6 +33,8 @@ state.globalQuery='09988.HK'; assert.equal(state.globalDirectCode,'09988');
 state.globalSearchKey({key:'Enter',preventDefault(){}}); assert.equal(ctx.location.hash,'#/hongkong/09988');
 state.hkSearchItems=[];
 state.globalQuery='';
+assert.ok(state.globalResults.some(r=>r.code==='00700'));
+state.globalHistory=[];
 assert.equal(state.globalResults.length,0);
 state.globalQuery='不存在';
 assert.equal(state.globalResults.length,0);
@@ -91,6 +93,52 @@ state.chooseGlobalStock('NVDA');assert.equal(ctx.location.hash,'#/usmarket/NVDA'
 state.globalQuery='BRK.B';assert.equal(state.globalDirectCode,'BRK.B');
 state.globalQuery='US:ZZZZ';assert.equal(state.globalDirectCode,'ZZZZ');
 state.globalSearchIndex=0;state.globalSearchKey(event('Enter'));assert.equal(ctx.location.hash,'#/usmarket/ZZZZ');
+
+// Recent selections persist, deduplicate, keep five and retain market navigation.
+const stored = new Map();
+ctx.localStorage = {getItem:k=>stored.get(k),setItem:(k,v)=>stored.set(k,v)};
+state.globalHistory=[];
+for (const code of ['300502','00700','NVDA','600000','920001','AAPL']) {
+  state.globalQuery=code;
+  state.chooseGlobalStock(code);
+}
+assert.equal(state.globalHistory.length,5);
+assert.equal(state.globalHistory[0].code,'AAPL');
+assert.ok(!state.globalHistory.some(r=>r.code==='300502'));
+state.chooseGlobalStock('00700');
+assert.equal(state.globalHistory[0].code,'00700');
+assert.equal(state.globalHistory.filter(r=>r.code==='00700').length,1);
+assert.equal(state.globalResults[0].market,'HK');
+assert.ok(!('pct' in JSON.parse(stored.get('radarSearchHistory'))[0]));
+assert.equal(vm.runInContext('readSearchHistory()[0].code',ctx),'00700');
+state.globalHistory=vm.runInContext('readSearchHistory()',ctx);
+state.globalSearchIndex=0;
+state.globalSearchKey(event('Enter'));
+assert.equal(ctx.location.hash,'#/hongkong/00700');
+stored.set('radarSearchHistory','invalid json');
+assert.equal(vm.runInContext('readSearchHistory().length',ctx),0);
+stored.set('radarSearchHistory','{}');
+assert.equal(vm.runInContext('readSearchHistory().length',ctx),0);
+ctx.localStorage={getItem(){throw Error('disabled')},setItem(){throw Error('full')}};
+assert.equal(vm.runInContext('readSearchHistory().length',ctx),0);
+state.chooseGlobalStock('AAPL');
+assert.equal(ctx.location.hash,'#/usmarket/AAPL');
+
+const listComputed = vm.runInContext('({' + source.slice(source.indexOf('    listSearchHistory()'), source.indexOf('    globalResults()')) + '})', ctx);
+state.globalHistory=[{code:'00700',name:'腾讯控股'},{code:'300502',name:'旧名称'},{code:'AAPL',name:'Apple'}];
+const recent = listComputed.listSearchHistory.call(state);
+assert.equal(recent.length,1);
+assert.equal(recent[0].name,'新易盛');
+state.listSearchOpen=true;
+state.chooseListHistory('300502');
+assert.equal(state.opened,'300502');
+assert.equal(state.globalHistory[0].code,'300502');
+assert.equal(state.listSearchOpen,false);
+state.listSearchOpen=true;
+state.leaveListSearch({currentTarget:{contains:()=>true},relatedTarget:{}});
+assert.equal(state.listSearchOpen,true);
+state.leaveListSearch({currentTarget:{contains:()=>false},relatedTarget:null});
+assert.equal(state.listSearchOpen,false);
 const html=fs.readFileSync(require.resolve('../web/index.html'),'utf8');
 assert.match(html,/i in \[0,4,9,1,2,3,5\]/);
 assert.match(html,/i===0&&tab===6/);

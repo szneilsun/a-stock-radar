@@ -22,16 +22,10 @@ jobs:
           python-version: '3.12'
           architecture: x64
       - run: python -m unittest discover -s tests
-      - run: node tests/test-index-spark.cjs
-      - run: node tests/test-candle-macd.cjs
-      - run: node tests/test-market-timer.cjs
-      - run: node tests/test-usmarket-refresh.cjs
-      - run: node tests/test-usmarket.cjs
-      - run: node tests/test-hongkong.cjs
-      - run: node tests/test-global-search.cjs
-      - run: node tests/test-pulse-colors.cjs
-      - run: node tests/test-market-industry.cjs
-      - run: node tests/test-market-cache.cjs
+      - name: Test all frontend regressions
+        shell: bash
+        run: |
+          for test in tests/*.cjs; do node "$test" || exit 1; done
       - name: Build standalone EXE
         run: |
           python -m pip install pyinstaller==6.16.0 pystray==0.19.5 Pillow==11.3.0
