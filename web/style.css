@@ -2192,6 +2192,18 @@ code {
 .hk-market .tablebar { flex-wrap: wrap; }
 .hk-market td.left { white-space: nowrap; }
 .hk-market td.left b { font-size: 14px; }
+@media (max-width: 600px) {
+  .hk-market td.left > a {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    vertical-align: middle;
+  }
+  .hk-market td.left small {
+    display: block;
+    margin: 2px 0 0;
+  }
+}
 .hk-market th button { margin-left: auto; }
 .hk-market th.left button { margin-left: 0; }
 .hk-market footer { line-height: 1.8; }
