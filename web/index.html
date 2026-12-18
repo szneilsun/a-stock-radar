@@ -117,7 +117,7 @@
           {{data.lastCheck?.reason|| (data.delay>60?'行情延迟超过 60 秒':'行情同步失败')}}，当前显示最近有效快照。
         </div>
         <us-market v-if="usMarketView" ref="usmarket" v-model:auto="auto" :initial-code="usSelectedCode" @quotes="usSearchItems=$event" @stock="openUSStock" @back="backUSMarket" @view="openView"></us-market>
-        <hongkong-market v-else-if="hongKong" ref="hongkong" :auto="auto" :initial-code="hkSelectedCode" @quotes="hkSearchItems=$event" @stock="openHongKongStock" @back="backHongKong" @view="openView"></hongkong-market>
+        <hongkong-market v-else-if="hongKong" ref="hongkong" :back-to-watch="hkReturnToWatch" :favorites="hkWatch" @favorite="toggleHK" :auto="auto" :initial-code="hkSelectedCode" @quotes="hkSearchItems=$event" @stock="openHongKongStock" @back="backHongKong" @view="openView"></hongkong-market>
         <funds-center v-else-if="tab===6" ref="funds" :stocks="priced" :auto="auto" @stock="detail" @cloud="openFundCloud"></funds-center>
         <template v-else-if="shortView">
           <section class="summary-strip">
@@ -129,7 +129,7 @@
             <div class="pulse-grid">
               <div v-for="(name,i) in metricNames">
                 <div>{{name}}</div>
-                <strong :class="i<5?'up':'down'">{{poolMetrics[0]?.[i]??'—'}}</strong>
+                <strong :class="i>=4&&i<=6?'down':'up'">{{poolMetrics[0]?.[i]??'—'}}</strong>
                 <small>昨 {{poolMetrics[1]?.[i]??'—'}}</small>
               </div>
             </div>
@@ -483,6 +483,7 @@
             <button title="下一页" :disabled="page>=pages" @click="page++"><i-c n="ChevronRight"></i-c></button>
           </div>
         </section>
+          <hongkong-favorites v-if="tab===4&&watchMode==='stocks'&&hkWatch.length" :codes="hkWatch" :items="hkSearchItems" :busy="hkSearchBusy" @favorite="toggleHK" @stock="openHongKongStock" @refresh="loadHkSearch(true)"></hongkong-favorites>
         <footer v-if="tab===4">腾讯行情 · 5日和10日涨幅按前复权计算 · {{watchLoading?'资金及涨幅更新中…':watchSources?'主力净流入：'+watchSources:'暂无同日主力资金数据'}}</footer>
         <footer v-else>
           行情来源：{{data.provider||'公开行情'}} · {{!tab?'沪深北 A 股统一范围；无成交或报价不可用股票保留在列表，不计入涨跌分布与中位数':data.scope||'沪深 A 股样本'}} · 本地研究使用，不构成投资建议

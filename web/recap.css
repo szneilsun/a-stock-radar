@@ -222,9 +222,11 @@
     gap: 6px;
   }
   .recap .title select {
-    font-size: 12px;
-    padding: 6px;
-    width: 128px;
+    font-size: 13px;
+    padding: 6px 24px 6px 10px;
+    width: 176px;
+    min-width: 176px;
+    flex-shrink: 0;
   }
   .recap .title .box {
     font-size: 0;

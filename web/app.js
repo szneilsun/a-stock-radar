@@ -9,6 +9,30 @@ function stockMatch(row, query, ...extra) {
     )
   );
 }
+// iOS can retain its input-focus zoom after blur. Reset only after a search
+// completes, then restore the viewport policy so pinch zoom remains available.
+function finishSearchViewport() {
+  if (typeof document === 'undefined') return;
+  const active = document.activeElement;
+  if (active?.matches?.('input[type="search"]')) active.blur();
+  if (typeof window === 'undefined' || !window.matchMedia('(pointer: coarse)').matches ||
+      !(window.visualViewport?.scale > 1.01)) return;
+  const meta = document.querySelector('meta[name="viewport"]');
+  if (!meta || meta.dataset.searchReset) return;
+  const original = meta.getAttribute('content');
+  const reset = (original || 'width=device-width').split(',')
+    .filter(part => !/^\s*(?:initial-scale|maximum-scale)\s*=/i.test(part))
+    .concat(['initial-scale=1', 'maximum-scale=1']).join(',');
+  meta.dataset.searchReset = '1';
+  meta.setAttribute('content', reset);
+  window.setTimeout(() => {
+    if (meta.getAttribute('content') === reset) {
+      if (original === null) meta.removeAttribute('content');
+      else meta.setAttribute('content', original);
+    }
+    delete meta.dataset.searchReset;
+  }, 250);
+}
 // Save identifiers and names only; historical quotes must not appear as live prices.
 function readSearchHistory() {
   try {
@@ -406,6 +430,7 @@ const app = createApp({
     usSearchBusy: false,
     usSearchError: false,
     hkSearchItems: [],
+    hkWatch: (() => { try { const codes=JSON.parse(localStorage.radarHKWatch||'[]'); return Array.isArray(codes)?[...new Set(codes.filter(c=>typeof c==='string'&&/^\d{5}$/.test(c)))]:[]; } catch { return []; } })(),
     hkSearchBusy: false,
     hkSearchError: false,
     listSearchOpen: false,
@@ -965,7 +990,7 @@ const app = createApp({
     },
     emptyText() {
       if (this.q || this.sector || this.concept) return '没有符合条件的股票';
-      if (this.tab === 4) return '自选列表暂无股票';
+      if (this.tab === 4) return this.hkWatch.length ? 'A 股自选暂无股票，港股自选见下方' : '自选列表暂无股票';
       if (!this.tab && !this.data.asof)
         return (
           this.error ||
@@ -1226,7 +1251,7 @@ const app = createApp({
     },
   },
   watch: {
-    tab: 'revealTab',
+    tab() { this.revealTab(); if (this.tab === 4 && this.hkWatch.length) this.loadHkSearch(true); },
     showMacd(v) { localStorage.radarMacd = v; },
     showMa15(v) { localStorage.radarMa15 = v; },
     reading: 'revealTab',
@@ -1270,6 +1295,7 @@ const app = createApp({
   methods: {
     chooseGlobalStock(code) {
       if (!code) return;
+      finishSearchViewport();
       this.rememberSearchStock(code);
       this.globalSearchOpen = false;
       this.globalQuery = '';
@@ -1288,6 +1314,7 @@ const app = createApp({
       try { localStorage.setItem('radarSearchHistory', JSON.stringify(this.globalHistory)); } catch {}
     },
     chooseListHistory(code) {
+      finishSearchViewport();
       this.listSearchOpen = false;
       this.rememberSearchStock(code);
       this.detail(code);
@@ -1305,11 +1332,11 @@ const app = createApp({
       } catch {this.usSearchError=true;}
       finally {this.usSearchBusy=false;}
     },
-    async loadHkSearch() {
-      if (this.hkSearchBusy || this.hkSearchItems.length) return;
+    async loadHkSearch(force = false) {
+      if (this.hkSearchBusy || (!force && this.hkSearchItems.length)) return;
       this.hkSearchBusy = true; this.hkSearchError = false;
       try {
-        const result = await fetchHongKong();
+        const result = await fetchHongKong(force);
         this.hkSearchItems = Vue.markRaw(result.items || []);
         this.hkSearchError = !this.hkSearchItems.length;
       } catch { this.hkSearchError = true; }
@@ -1524,10 +1551,18 @@ const app = createApp({
       this.page = 1;
     },
     openSearch() {
+      if (this.filtered.length || /^920\d{3}$/.test(this.q)) finishSearchViewport();
       this.listSearchOpen = false;
       if (!this.tab && this.board === 'all' && !this.sector && !this.concept && /^920\d{3}$/.test(this.q))
         return this.detail(this.q);
       if (this.filtered.length) this.detail(this.filtered[0].code);
+    },
+    toggleHK(code) {
+      if (typeof code !== 'string' || !/^\d{5}$/.test(code)) return;
+      const add = !this.hkWatch.includes(code);
+      this.hkWatch = add ? [...this.hkWatch, code] : this.hkWatch.filter(c => c !== code);
+      localStorage.radarHKWatch = JSON.stringify(this.hkWatch);
+      this.toast(add ? '已加入港股自选' : '已移出港股自选');
     },
     toggle(code) {
       const add = !this.watch.includes(code);
@@ -1635,7 +1670,7 @@ const app = createApp({
       this.route();
     },
     detail(code) {
-      if (this.q) this.rememberSearchStock(code);
+      if (this.q) { finishSearchViewport(); this.rememberSearchStock(code); }
       this.listSearchOpen = false;
       history.replaceState({ ...history.state, scroll: window.scrollY }, '', location.href);
       history.pushState({ fromList: true }, '', `#/stock/${code}`);
@@ -1657,6 +1692,7 @@ const app = createApp({
       else this.go(0);
     },
     route() {
+      this.hkReturnToWatch = !!history.state?.fromWatch;
       this.close();
       const match =
         location.hash.match(/^#\/stock\/((?:00|30|60|68)\d{4}|920\d{3})(\/f10)?$/) ||
@@ -1952,6 +1988,7 @@ const app = createApp({
     marketTimer(() => {
       if (!this.auto) return;
       if (!this.loading) this.load();
+      if (this.tab === 4 && !this.selected && this.hkWatch.length) this.loadHkSearch(true);
       if (!this.conceptDate) this.loadConcepts();
       if (this.isIndex) this.loadIndexQuote();
       if (this.code && !this.selected && !this.f10Open) {
@@ -2101,6 +2138,7 @@ app.component('market-cloud', marketCloud);
 app.component('stock-f10', stockF10);
 app.component('chip-panel', chipPanel);
 app.component('hongkong-market', hongKongMarket);
+app.component('hongkong-favorites', hongKongFavorites);
 app.component('us-market', usMarket);
 app.component('funds-center', fundsCenter);
 app.component('stock-funds', stockFunds);

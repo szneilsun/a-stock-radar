@@ -1,0 +1,10 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const ctx=vm.createContext({});vm.runInContext(fs.readFileSync(require.resolve('../web/market.js'),'utf8')+';this.views=marketViews',ctx);
+assert.equal(ctx.views.data().metricNames.join(','),'涨停板,涨停打开,涨停封板率,最高板,跌停板,跌停打开,跌停封板率,连板晋级率');
+const today={ZT:[{code:'1',streak:3},{code:'2',streak:1}],ZB:[{}],DT:[{}],opened:[{},{},{}]};
+const yesterday={ZT:[{code:'1',streak:2},{code:'3',streak:1}],ZB:[{},{}],DT:[{},{}],opened:[]};
+const rows=ctx.views.computed.poolMetrics.call({filteredPools:[today,yesterday,{ZT:[{code:'1',streak:1}]}]});
+assert.deepEqual(Array.from(rows[0]),[2,1,'66.7%','3板',1,3,'25.0%','50.0%']);
+assert.deepEqual(Array.from(rows[1]),[2,2,'50.0%','2板',2,0,'100.0%','100.0%']);
+assert.match(fs.readFileSync(require.resolve('../web/index.html'),'utf8'),/i>=4&&i<=6\?'down':'up'/);
+console.log('PASS: pool metric order, current/prior value alignment and decline colors.');

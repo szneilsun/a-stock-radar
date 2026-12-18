@@ -219,3 +219,27 @@
     margin-left: auto;
   }
 }
+
+/* Hong Kong watch rows use the same name/code cell and trailing star as A shares. */
+.watch-page .hk-favorites {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.watch-page .hk-favorites > .cap {
+  padding: 0 0 9px;
+  min-height: 50px;
+}
+.watch-page .hk-favorites > .sample-scope {
+  margin: 0 0 10px;
+  padding: 0;
+  font-size: 12px;
+  color: var(--mute);
+}
+.watch-page .hk-favorites td.left a {
+  display: block;
+}
+.watch-page .hk-favorites td.left small {
+  display: block;
+  margin: 2px 0 0;
+}

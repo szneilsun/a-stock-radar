@@ -144,3 +144,13 @@ for (const [hash,url,market] of [['#/cloud/hk/all','https://dpyt.org/hk','hk'],[
 assert.match(html,/@view="openView"><\/us-market>/);
 assert.match(html,/@view="openView"><\/hongkong-market>/);
 console.log('PASS: external HK/US heatmap routes, exact dpyt URLs and shared cloud viewer');
+
+ctx.history.state={};ctx.history.wentBack=false;ctx.location.hash='#/watch';route.hongKong=false;
+route.openHongKongStock('00939');
+assert.equal(ctx.history.state.fromWatch,true);
+assert.equal(ctx.history.state.fromHkList,false);
+route.backHongKong();assert.equal(ctx.history.wentBack,true);
+route.hongKong=true;route.openHongKongStock('00700');
+assert.equal(ctx.history.state.fromWatch,true);
+assert.match(c.template,/返回自选列表/);
+console.log('PASS: Hong Kong favorites return to watchlist, detail navigation retains origin.');

@@ -2233,3 +2233,33 @@ code {
 @media (max-width: 359px) {
   .title:has(.market-tabs) .title-summary > small { display: none; }
 }
+
+/* Keep the Hong Kong favorite target distinct from the stock-name link. */
+.hk-list-star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  min-height: 32px;
+  margin-inline-end: 10px;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.hk-favorites { margin-top: 24px; }
+
+/* Leave room for “最新 · YYYY-MM-DD” and the native dropdown arrow. */
+@media (max-width: 620px) {
+  .reader .reader-heading,
+  .recap .title {
+    flex-wrap: wrap;
+  }
+  .reader .reader-heading select,
+  .recap .title select {
+    width: 176px;
+    min-width: 176px;
+    max-width: 100%;
+    flex-shrink: 0;
+    font-size: 13px;
+    padding-inline: 10px 24px;
+  }
+}

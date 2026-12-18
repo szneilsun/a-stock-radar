@@ -5,6 +5,7 @@ const marketViews = {
     usSelectedCode: '',
     hongKong: false,
     hkSelectedCode: '',
+    hkReturnToWatch: false,
     pools: [],
     reasons: {},
     poolError: '',
@@ -12,7 +13,7 @@ const marketViews = {
     excludeST: true,
     levelFilter: 0,
     poolNames: { ZT: '涨停', ZB: '炸板', DT: '跌停', opened: '跌停打开' },
-    metricNames: ['涨停板', '涨停封板率', '最高板', '连板晋级率', '涨停打开', '跌停板', '跌停封板率', '跌停打开'],
+    metricNames: ['涨停板', '涨停打开', '涨停封板率', '最高板', '跌停板', '跌停打开', '跌停封板率', '连板晋级率'],
     poolType: 'ZT',
     poolQuery: '',
     poolSort: 'streak',
@@ -54,13 +55,13 @@ const marketViews = {
         const high = ZT?.length ? Math.max(...ZT.map((s) => s.streak || 0)) : 0;
         return [
           ZT?.length,
+          ZB?.length,
           rate(ZT?.length, ZT?.length + ZB?.length),
           high ? high + '板' : null,
-          rate(promoted, prior?.length),
-          ZB?.length,
           DT?.length,
-          rate(DT?.length, DT?.length + opened?.length),
           opened?.length,
+          rate(DT?.length, DT?.length + opened?.length),
+          rate(promoted, prior?.length),
         ];
       });
     },
@@ -164,13 +165,14 @@ const marketViews = {
     openHongKongStock(code) {
       const path = '#/hongkong/' + (/^\d{5}$/.test(code) ? code : 'index/' + code);
       if (location.hash === path) return this.$refs.hongkong?.loadDetail(code);
-      const fromHkList = location.hash === '#/hongkong' || (this.hongKong && !!history.state?.fromHkList);
+      const fromWatch = location.hash === '#/watch' || (this.hongKong && !!history.state?.fromWatch);
+      const fromHkList = !fromWatch && (location.hash === '#/hongkong' || (this.hongKong && !!history.state?.fromHkList));
       history.replaceState({ ...history.state, scroll: window.scrollY }, '', location.href);
-      history.pushState({ fromHkList }, '', path);
+      history.pushState({ fromHkList, fromWatch }, '', path);
       this.route();
     },
     backHongKong() {
-      if (history.state?.fromHkList) history.back();
+      if (history.state?.fromHkList || history.state?.fromWatch) history.back();
       else { location.hash = '#/hongkong'; }
     },
     boardName(n) {

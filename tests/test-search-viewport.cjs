@@ -1,0 +1,15 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync(require.resolve('../web/app.js'),'utf8');
+let content='width=device-width,initial-scale=1',blurred=0,timer;
+const meta={dataset:{},getAttribute:()=>content,setAttribute:(k,v)=>content=v};
+const window={matchMedia:()=>({matches:true}),visualViewport:{scale:1.6},setTimeout:fn=>timer=fn};
+const document={activeElement:{matches:()=>true,blur:()=>blurred++},querySelector:()=>meta};
+const ctx=vm.createContext({window,document});
+vm.runInContext(source.slice(source.indexOf('function finishSearchViewport()'),source.indexOf('// Save identifiers')),ctx);
+ctx.finishSearchViewport();assert.equal(blurred,1);assert.match(content,/maximum-scale=1/);assert.match(content,/initial-scale=1/);
+ctx.finishSearchViewport();timer();assert.equal(content,'width=device-width,initial-scale=1');assert.equal(meta.dataset.searchReset,undefined);
+timer=null;window.visualViewport.scale=1;ctx.finishSearchViewport();assert.equal(timer,null);
+window.visualViewport.scale=2;window.matchMedia=()=>({matches:false});ctx.finishSearchViewport();assert.equal(timer,null);
+window.matchMedia=()=>({matches:true});ctx.finishSearchViewport();content='width=device-width,initial-scale=1,viewport-fit=cover';timer();assert.match(content,/viewport-fit=cover/);
+for(const method of ['chooseGlobalStock','chooseListHistory','openSearch']) assert.match(source.slice(source.indexOf('    '+method+'('),source.indexOf('\n    },',source.indexOf('    '+method+'('))),/finishSearchViewport\(\)/);
+console.log('PASS: mobile search completion restores viewport, releases zoom restriction, guards desktop/unzoomed state and preserves newer viewport settings.');
