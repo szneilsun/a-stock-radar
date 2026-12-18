@@ -2198,10 +2198,12 @@ code {
     flex-direction: column;
     align-items: flex-start;
     vertical-align: middle;
+    gap: 0;
   }
+  .hk-market td.left b { font-size: inherit; }
   .hk-market td.left small {
     display: block;
-    margin: 2px 0 0;
+    margin: 0;
   }
 }
 .hk-market th button { margin-left: auto; }
@@ -2256,6 +2258,16 @@ code {
   margin-inline-end: 10px;
   vertical-align: middle;
   flex-shrink: 0;
+}
+@media (max-width: 600px) {
+  .hk-market .hk-list-star {
+    width: 20px;
+    min-height: 20px;
+    margin-inline-end: 8px;
+    color: var(--mute);
+  }
+  .hk-market .hk-list-star.gold { color: var(--gold); }
+  .hk-market .hk-list-star svg { width: 20px; height: 20px; }
 }
 .hk-favorites { margin-top: 24px; }
 

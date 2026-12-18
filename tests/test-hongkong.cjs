@@ -159,5 +159,9 @@ console.log('PASS: Hong Kong favorites return to watchlist, detail navigation re
 const marketCss = fs.readFileSync(require.resolve('../web/style.css'), 'utf8');
 const hkCss = marketCss.slice(marketCss.indexOf('.hk-market td.left {'), marketCss.indexOf('.hk-market th button'));
 assert.match(hkCss, /@media \(max-width: 600px\)\s*\{\s*\.hk-market td\.left > a\s*\{[^}]*display: inline-flex;[^}]*flex-direction: column;[^}]*vertical-align: middle;/);
-assert.match(hkCss, /\.hk-market td\.left small\s*\{[^}]*display: block;[^}]*margin: 2px 0 0;/);
+assert.match(hkCss, /\.hk-market td\.left small\s*\{[^}]*display: block;[^}]*margin: 0;/);
 assert.ok(!hkCss.split('@media')[0].includes('flex-direction'), 'desktop retains inline name/code layout');
+
+assert.match(hkCss, /vertical-align: middle;\s*gap: 0;/);
+assert.match(hkCss, /\.hk-market td\.left b \{ font-size: inherit; \}/);
+assert.match(marketCss, /@media \(max-width: 600px\)\s*\{\s*\.hk-market \.hk-list-star\s*\{[^}]*width: 20px;[^}]*min-height: 20px;[^}]*margin-inline-end: 8px;/);
