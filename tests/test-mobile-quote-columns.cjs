@@ -20,4 +20,4 @@ assert.equal(width('.mobile-hk-quotes col.quote-name') + metrics, 100, 'HK first
 assert.match(mobile, /text-overflow: ellipsis/);
 console.log('PASS: mobile A/HK quote column tracks, five-field viewport budget, scoped layout and long-name truncation.');
 
-assert.match(mobile, /\.mobile-a-quotes th:nth-child\(n\+3\):nth-child\(-n\+6\),\s*\.mobile-a-quotes td:nth-child\(n\+3\):nth-child\(-n\+6\)\s*\{\s*padding-left: 0;\s*padding-right: 8px;/);
+assert.match(mobile, /\.mobile-a-quotes th:nth-child\(n\+3\):nth-child\(-n\+6\),\s*\.mobile-a-quotes td:nth-child\(n\+3\):nth-child\(-n\+6\),\s*\.mobile-hk-quotes th:nth-child\(n\+2\):nth-child\(-n\+5\),\s*\.mobile-hk-quotes td:nth-child\(n\+2\):nth-child\(-n\+5\)\s*\{\s*padding-left: 0;\s*padding-right: 12px;/);
