@@ -429,8 +429,9 @@
             </div>
             <empty v-else text="暂无匹配的自选题材" action="查看个股" @data="watchMode='stocks'"></empty>
           </template>
-          <div class="scroll" v-else-if="filtered.length">
-            <table>
+          <div class="scroll" :class="{'mobile-quote-scroll':tab===0}" v-else-if="filtered.length">
+            <table :class="{'mobile-a-quotes':tab===0}">
+              <colgroup v-if="tab===0"><col class="quote-favorite"><col v-for="[key] in columns" :key="key" :class="'quote-'+key"></colgroup>
               <thead>
                 <tr>
                   <th v-if="tab!==4" class="fav"></th>

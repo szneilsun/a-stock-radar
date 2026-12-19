@@ -49,7 +49,7 @@ assert.equal(favorites.methods.value({amount:NaN},'amount'),'—');
 
 assert.match(favorites.template, /'floatCap','totalCap'\]"[^]*?{{r.sector\|\|'—'}}[^]*?\['open','high','low','previous'\]/);
 
-const marketTable = market.template.slice(market.template.indexOf('<div class="scroll"><table>'));
+const marketTable = market.template.slice(market.template.indexOf('<div class="scroll mobile-quote-scroll">'));
 assert.ok(marketTable.indexOf("['totalCap','总市值（原币）']") < marketTable.indexOf('<th>行业 / 板块 / 币种</th>'));
 assert.ok(marketTable.indexOf("['price','pct','change','amount','volume','turnover','totalCap']") < marketTable.indexOf("{{r.sector||'未分类'}}"));
 assert.ok(marketTable.indexOf("{{r.sector||'未分类'}}") < marketTable.indexOf("{{r.lot||'—'}}"));

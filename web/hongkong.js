@@ -291,7 +291,7 @@ const hongKongMarket = {
           <label class="search"><i-c n="Search"></i-c><input type="search" v-model="query" placeholder="名称 / 五位代码" aria-label="搜索港股"></label>
           <button class="box" @click="refresh(true)" :disabled="busy" title="刷新港股"><i-c n="RefreshCw" :class="{spin:busy}"></i-c></button>
         </div>
-        <div class="scroll"><table><thead><tr>
+        <div class="scroll mobile-quote-scroll"><table class="mobile-hk-quotes"><colgroup><col class="quote-name"><col v-for="key in ['price','pct','change','amount','volume','turnover','totalCap','sector','lot','asof']" :key="key" :class="'quote-'+key"></colgroup><thead><tr>
           <th class="left"><button @click="rank('code')">股票名称<i-c :s="13" n="ArrowUpDown"></i-c></button></th>
           <th v-for="[key,label] in [['price','最新价'],['pct','涨跌幅'],['change','涨跌额'],['amount','成交额（原币）'],['volume','成交量（股）'],['turnover','换手率'],['totalCap','总市值（原币）']]" ><button @click="rank(key)">{{label}}<i-c :s="13" :n="sort===key?(dir<0?'ArrowDown':'ArrowUp'):'ArrowUpDown'" :class="{selected:sort===key}"></i-c></button></th>
           <th>行业 / 板块 / 币种</th><th>每手股数</th><th>行情时间 / 状态</th>

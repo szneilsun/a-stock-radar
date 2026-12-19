@@ -2287,3 +2287,34 @@ code {
     padding-inline: 10px 24px;
   }
 }
+
+/* Reserve one viewport for the first five quote fields, including favorites.
+   Explicit column tracks prevent long HK names/headers from pushing amount out. */
+@media (max-width: 600px) {
+  .mobile-quote-scroll { container-type: inline-size; }
+  .mobile-quote-scroll > table { table-layout: fixed; width: 100%; }
+  .mobile-quote-scroll col { width: 24cqw; }
+  .mobile-quote-scroll col.quote-price,
+  .mobile-quote-scroll col.quote-pct { width: 17cqw; }
+  .mobile-quote-scroll col.quote-change { width: 15cqw; }
+  .mobile-quote-scroll col.quote-amount { width: 19cqw; }
+  .mobile-a-quotes col.quote-favorite { width: 7cqw; }
+  .mobile-a-quotes col.quote-name { width: 25cqw; }
+  .mobile-hk-quotes col.quote-name { width: 32cqw; }
+  .mobile-quote-scroll th,
+  .mobile-quote-scroll td { padding-inline: 4px; }
+  .mobile-quote-scroll th { overflow: hidden; }
+  .mobile-quote-scroll th button { gap: 2px; font-size: 11px; }
+  .mobile-quote-scroll td { font-size: 12px; }
+  .mobile-quote-scroll td.fav { padding-left: 6px; padding-right: 0; }
+  .mobile-quote-scroll td.left > a { max-width: 100%; }
+  .mobile-quote-scroll td.left b {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mobile-hk-quotes td.left > a { max-width: calc(100% - 24px); }
+  .mobile-hk-quotes .hk-list-star { width: 16px; margin-inline-end: 4px; }
+  .mobile-hk-quotes .hk-list-star svg { width: 16px; height: 16px; }
+}
