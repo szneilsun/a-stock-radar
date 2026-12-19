@@ -2306,6 +2306,12 @@ code {
   .mobile-quote-scroll th { overflow: hidden; }
   .mobile-quote-scroll th button { gap: 2px; font-size: 11px; }
   .mobile-quote-scroll td { font-size: 12px; }
+  /* Shift the four A-share quote fields left without changing column tracks. */
+  .mobile-a-quotes th:nth-child(n+3):nth-child(-n+6),
+  .mobile-a-quotes td:nth-child(n+3):nth-child(-n+6) {
+    padding-left: 0;
+    padding-right: 8px;
+  }
   .mobile-quote-scroll td.fav { padding-left: 6px; padding-right: 0; }
   .mobile-quote-scroll td.left > a { max-width: 100%; }
   .mobile-quote-scroll td.left b {
