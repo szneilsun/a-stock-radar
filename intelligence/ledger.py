@@ -18,6 +18,8 @@ def connect(path):
         CREATE UNIQUE INDEX IF NOT EXISTS daily ON reports(substr(stamp,1,10)) WHERE formal=1;
         CREATE TABLE IF NOT EXISTS bj(day TEXT,code TEXT,prev REAL,close REAL,amount REAL,open REAL,PRIMARY KEY(day,code));
         CREATE TABLE IF NOT EXISTS briefs(day TEXT, kind TEXT, payload TEXT, PRIMARY KEY(day,kind));
+        CREATE TABLE IF NOT EXISTS ai_reports(stamp TEXT PRIMARY KEY, state TEXT, payload TEXT);
+        CREATE TABLE IF NOT EXISTS ai_requests(tick INTEGER);
         CREATE TABLE IF NOT EXISTS reviews(day TEXT PRIMARY KEY, content TEXT);
     """
     )

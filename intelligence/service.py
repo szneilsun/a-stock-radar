@@ -2,16 +2,15 @@
 
 import json
 import logging
-import os
 import threading
 import time
 import urllib.request
 from contextlib import closing
 from datetime import datetime, timedelta
-from urllib.parse import urlsplit
+from . import model as provider
 
 import market_clock
-from . import ledger, signals, sources, research
+from . import ledger, signals, sources, research, analyst
 
 SLOTS = (
     "06:30 07:30 08:00 08:30 09:25 09:45 10:30 11:30 11:35 13:30 14:30 15:15 15:30 16:30 20:30 22:30".split()
@@ -41,14 +40,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def review(db, sample):
-    url, key, model = [os.getenv("RADAR_AI_" + k, "") for k in ("URL", "KEY", "MODEL")]
+    config = provider.settings()
     day = sample["generated"][:10]
-    if not (key and model and urlsplit(url).scheme == "https" and sample["picks"]):
+    if not config or not sample["picks"] or not provider.budget_ok():
         return
-    # Require an operator-specified worst-case cost, reserve before any network I/O.
-    cost = float(os.getenv("RADAR_AI_MAX_CALL_CNY", "0"))
-    if not 0 < cost <= float(os.getenv("RADAR_AI_DAILY_CNY", "10")):
-        return
+    url, key, model = config
     with db:
         if not db.execute("INSERT OR IGNORE INTO reviews VALUES(?,?)", (day, "审核未完成")).rowcount:
             return
@@ -58,7 +54,7 @@ def review(db, sample):
         events=[e["title"] for e in sample["events"][:8]],
     )
     body = dict(
-        model=model,
+        model=provider.request_model(url, model),
         max_tokens=500,
         messages=[
             dict(
@@ -72,7 +68,7 @@ def review(db, sample):
         url, json.dumps(body).encode(), {"Content-Type": "application/json", "Authorization": "Bearer " + key}
     )
     with urllib.request.build_opener(NoRedirect()).open(req, timeout=25) as response:
-        text = json.loads(response.read(65536))["choices"][0]["message"]["content"]
+        text = provider.final_text(json.loads(response.read(65536))["choices"][0])
     with db:
         db.execute("UPDATE reviews SET content=? WHERE day=?", (text[:1500], day))
 
@@ -88,6 +84,7 @@ class Desk:
         self.last = 0
         self.last_job = None
         self.revision = 0
+        self.analyst = analyst.Analyst(self)
 
     def build(self, publish=False):
         with self.lock:
@@ -133,6 +130,7 @@ class Desk:
                     )
                     if sum(s["established"] for s in report["rows"]) >= 1000:
                         research.bulletin(db, report)
+                        self.analyst.schedule(report, now)
                     sample = ledger.save(db, report, formal)
                     if formal:
                         original = db.execute(
@@ -159,6 +157,8 @@ class Desk:
             if not s:
                 raise ValueError("未找到股票")
             return research.analogues(self.lab, s, report["asof"][:10])
+        if "analysis" in params:
+            return self.analyst.reports()
         if "briefs" in params:
             with closing(ledger.connect(self.path)) as db:
                 return [
@@ -183,6 +183,10 @@ class Desk:
         return dict(
             {} if same else data,
             unchanged=same,
+            modelStatus=dict(
+                provider.status(), interactive=bool(analyst.access_code()) and provider.enterprise()
+            ),
+            latestAI=self.analyst.reports(1),
             stale=not current(data["asof"], now),
             audit=audit[0] if audit else None,
             job=self.lab.job.copy(),

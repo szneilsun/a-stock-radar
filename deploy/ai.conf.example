@@ -1,0 +1,10 @@
+# Optional systemd drop-in. Install only when /etc/.localai exists.
+[Service]
+LoadCredential=radar-localai:/etc/.localai
+Environment="RADAR_AI_MODEL=openai/gpt-6-luna"
+
+# Optional: only for an approved internal gateway; daily request limit still applies.
+# Environment="RADAR_AI_MODE=enterprise"
+
+# To allow interactive requests, install a separate private access code first.
+# LoadCredential=radar-access:/etc/a-stock-radar/ai-access

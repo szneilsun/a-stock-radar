@@ -1,4 +1,4 @@
-// Personal filters and questions are evaluated on-device; no portfolio is sent to a model.
+// Local filters stay on-device. Model calls require an explicit action.
 const researchDesk = {
   props: ['watchlist', 'auto'], emits: ['stock', 'toggle', 'view'],
   data() {
@@ -9,7 +9,7 @@ const researchDesk = {
       Object.assign(profile, JSON.parse(localStorage.getItem('radar.ai.profile')));
       tracked = JSON.parse(localStorage.getItem('radar.ai.track') || '[]');
     } catch {}
-    return { profile, tracked,positions,draft:{},similar:null,symbol:'',pattern:'资金潜伏',eventSearch:'',horizon:7,theme:'',briefs:[], tabs:['今日策略','机会板块','智能选股','全球联动','事件驱动','持续跟踪','历史战绩','投研问答','AI设置','资金行为','机会日历','个股研究','我的持仓','投研简报'],
+    return { aiBusy:false, aiResult:null, aiArchive:[], access:'', profile, tracked,positions,draft:{},similar:null,symbol:'',pattern:'资金潜伏',eventSearch:'',horizon:7,theme:'',briefs:[], tabs:['今日策略','机会板块','智能选股','全球联动','事件驱动','持续跟踪','历史战绩','投研问答','AI设置','资金行为','机会日历','个股研究','我的持仓','投研简报'],
       tab:0, data:null, busy:false, error:'', query:'', sector:'', question:'', asked:'', stats:null, record:null, mode:'全部',
       strategies:['全部','低位潜伏','趋势启动','强势回调','事件驱动'],
       examples:['最近5天资金流入但涨幅小','美股半导体对A股影响','自选中资金背离','比较贵州茅台和中际旭创','排除创业板和科创板，流通市值50亿到300亿'] };
@@ -103,7 +103,7 @@ const researchDesk = {
     profile:{deep:true,handler(p){this.persist('profile',p);}},
     tracked:{deep:true,handler(t){this.persist('track',t);}},
     positions:{deep:true,handler(p){this.persist('positions',p);}},
-    tab(n){if(n===13)this.getBriefs();if(n===6) this.history();},
+    tab(n){if(n===13)this.getBriefs();if(n===6){this.history();this.getBriefs();}},
   },
   mounted(){
     this.route(); window.addEventListener('hashchange',this.route); window.addEventListener('popstate',this.route);
@@ -111,6 +111,33 @@ const researchDesk = {
   },
   beforeUnmount(){clearInterval(this.timer); window.removeEventListener('hashchange',this.route);window.removeEventListener('popstate',this.route);},
   methods:{
+    async consult(kind,stock){
+      if(this.aiBusy)return;
+      if(!window.isSecureContext){this.error='请使用 HTTPS 或本机地址';return;}
+      const body={kind,codes:[]};let label='';
+      if(kind==='stock'){body.codes=[stock.code];label=stock.name+' · 个股深研';}
+      if(kind==='ask'){
+        body.question=this.question.trim();if(!body.question){this.error='请输入研究问题';return;}
+        this.asked=body.question;label=body.question;
+        if(body.question.includes('自选')){
+          if(!confirm('本次将向服务器和模型发送前 15 只自选股代码及问题，是否继续？'))return;
+          body.codes=this.watchlist.slice(0,15);
+          if(!body.codes.length){this.error='暂无自选股';return;}
+        }
+      }
+      if(kind==='portfolio'){
+        if(!this.holdings.length||this.holdings.length>20||this.allocation.missing||!this.allocation.total){this.error='需要 1–20 只均有报价的持仓';return;}
+        if(!confirm('本次向服务器和企业模型发送持仓代码及市值占比，不发送成本、数量、日期或笔记。是否同意？'))return;
+        body.consent=true;body.codes=this.holdings.map(p=>p.code);body.weights=this.holdings.map(p=>+(100*p.value/this.allocation.total).toFixed(5));label='持仓风险诊断';
+      }
+      if(!this.access){this.error='请先输入研究访问码（不是模型密钥）';this.$el.querySelector('[aria-label=研究访问码]')?.focus();return;}
+      this.$el.querySelector('[aria-label=研究访问码]')?.scrollIntoView({block:'center'});this.aiBusy=true;this.aiResult=null;this.error='';
+      try{
+        const res=await fetch('/api/intelligence',{method:'POST',headers:{'Content-Type':'application/json','X-Radar-Access':this.access},body:JSON.stringify(body)});
+        const result=await res.json();if(!res.ok)throw Error(result.error||'分析失败');
+        this.aiResult={...result,label};
+      }catch(e){this.error=e.message;}finally{this.aiBusy=false;}
+    },
     savePosition(){
       const {code,qty,cost,note,bought}=this.draft;
       if(!this.data.rows.some(s=>s.code===code)||!Number.isSafeInteger(qty)||qty<=0||!Number.isFinite(cost)||cost<=0||!Number.isFinite(qty*cost)||bought>this.data.generated.slice(0,10)){
@@ -125,7 +152,7 @@ const researchDesk = {
       const target=this.focus.code;this.error='';
       try{const result=await api('intelligence?similar='+target);if(this.focus?.code===target)this.similar={...result,code:target};}catch(e){this.error=e.message;}
     },
-    async getBriefs(){try{this.briefs=await api('intelligence?briefs=1');}catch(e){this.error=e.message;}},
+    async getBriefs(){try{this.aiArchive=await api('intelligence?analysis=1');this.briefs=await api('intelligence?briefs=1');}catch(e){this.error=e.message;}},
     async enableNotify(){
       if(!window.Notification){this.error='当前浏览器不支持桌面通知';return;}
       this.profile.notify=(await Notification.requestPermission())==='granted';
@@ -155,6 +182,7 @@ const researchDesk = {
       try{
         const d=await api('intelligence?since='+encodeURIComponent(this.data?.generated||''));
         if(!d.unchanged){d.rows=Vue.markRaw(d.rows); if(d.concepts)d.concepts=Vue.markRaw(d.concepts);}
+        if([6,13].includes(this.tab)&&(d.latestAI?.[0]?.status!==this.aiArchive[0]?.status||d.latestAI?.[0]?.stamp!==this.aiArchive[0]?.stamp))this.getBriefs();
         this.data=d.unchanged?{...this.data,...d}:d;this.notify();
       }catch(e){this.error=e.message;if(this.data)this.data.stale=true;}
       finally{this.busy=false;this.updated=Date.now();}
@@ -171,12 +199,30 @@ const researchDesk = {
   },
   template:`
   <main class="wrap ai-desk">
-    <div class="ai-head"><h1>AI 投研中心</h1><span>本地量化 · {{data?.version||'研究模式'}}</span><button class="box" @click="load" :disabled="busy">{{busy?'分析中…':'刷新报告'}}</button></div>
+    <div class="ai-head"><h1>AI 投研中心</h1><span>{{data?.modelStatus?.enterprise?'量化 + 企业模型':'本地量化'}} · {{data?.version||'研究模式'}}</span><button class="box" @click="load" :disabled="busy">{{busy?'分析中…':'刷新报告'}}</button></div>
     <div class="ai-nav"><button v-for="(t,i) in tabs" :class="{chosen:tab===i}" @click="tab=i">{{t}}</button></div>
     <p v-if="error" class="ai-warn">{{error}}</p>
     <template v-if="data">
       <div class="ai-byline">行情 {{data.asof}}　生成 {{data.generated}} · 北京时间　研究分不是上涨概率，不自动交易</div>
       <p v-if="data.stale||data.warning" class="ai-warn">{{data.stale?'非当前行情 · 暂停推荐。':''}} {{data.warning}}</p>
+      <section v-if="data.modelStatus?.interactive && [2,7,11,12].includes(tab)" class="ai-panel">
+        <div class="ai-row"><strong>AI 研究</strong><input type="password" aria-label="研究访问码" autocomplete="off" placeholder="研究访问码（非 API Key）" v-model.trim="access"><button v-if="access" @click="access='';aiResult=null">清除</button></div>
+        <small>访问码仅在本页内存中使用。手动分析共用每分钟 5 次、24 小时 100 次额度。模型回答需核实。</small>
+        <p v-if="aiBusy" role="status">正在核对行情和研究证据…</p>
+        <article v-if="aiResult" aria-live="polite"><h3>{{aiResult.label}}</h3><small>行情 {{aiResult.asof}} · 本次生成 {{aiResult.tokens||'—'}} tokens</small><p class="ai-prose">{{aiResult.text}}</p>
+        <details><summary>输入事件与来源</summary><a v-for="(e,i) in aiResult.sources" :href="e.url" target="_blank" rel="noopener noreferrer">[{{i+1}}] {{e.time}} {{e.source}} · {{e.title}}</a></details></article>
+      </section>
+      <section class="ai-panel" v-if="(tab===0||tab===13||tab===6) && data.modelStatus?.enterprise">
+        <div class="ai-head"><h2>{{tab===6?'AI 收盘复盘':'AI 联合研判'}}</h2><button @click="tab===13?getBriefs():tab=13">查看全部研判 →</button></div>
+        <small>同一企业模型分角色分析 · 北京时间 · 归档仅代表当时判断，不是实时交易信号</small>
+        <p v-if="!(tab===0?data.latestAI:aiArchive)?.some(r=>tab!==6||r.stamp.endsWith('15:30'))">暂无归档，等待有效行情和下一研究时段。</p>
+        <details v-for="(r,i) in (tab===0?data.latestAI:aiArchive).filter(r=>tab!==6||r.stamp.endsWith('15:30'))" :key="r.stamp" :open="i===0">
+          <summary>{{r.stamp}} · {{r.kind||'分角色分析'}} · {{r.status==='ready'?'已完成':r.status==='running'?'生成中':'未完成，请参考量化报告'}}</summary>
+          <template v-if="r.status==='ready'"><small>行情 {{r.asof}} · 已记录 {{r.tokens||'—'}} tokens</small><h3>首席策略师</h3><p class="ai-prose">{{r.text}}</p>
+          <details v-for="(v,k) in r.opinions"><summary>{{k}} {{v?'':'· 缺失'}}</summary><p class="ai-prose">{{v||'接口未返回有效意见'}}</p></details>
+          <details><summary>本期事件原文</summary><a v-for="(e,j) in r.sources" :href="e.url" target="_blank" rel="noopener noreferrer">[{{j+1}}] {{e.time}} {{e.source}} · {{e.title}}</a></details></template>
+        </details>
+      </section>
       <div v-if="data.job.running || data.job.error || data.job.failed?.length || !data.stats[5].count" class="ai-hint">
         {{data.job.running?'历史库同步中 '+data.job.done+'/'+data.job.total:data.job.error|| (data.job.failed?.length?'部分交易日下载失败':'60 日数据未就绪')}}
         <button v-if="!data.job.running" @click="sync">补齐近 110 天日线</button> <button @click="$emit('view','archive')">历史库 →</button>
@@ -195,6 +241,7 @@ const researchDesk = {
       <section v-if="tab===11" class="ai-panel">
         <h2>个股研究 · 多视角交叉核对</h2>
         <form class="ai-row" @submit.prevent="compare(symbol)"><input placeholder="完整名称或六位代码" v-model.trim="symbol" @input="theme='' "><button class="ai-primary">查历史相似</button></form>
+        <button class="ai-primary" v-if="focus&&data.modelStatus?.interactive" :disabled="aiBusy||data.stale" @click="consult('stock',focus)">AI 深度分析</button>
         <template v-if="focus"><h3>{{focus.name}} · {{focus.sector}} · {{focus.score}} 分</h3>
           <p>资金与技术：{{focus.patterns.join('、')||'没有明确形态'}}。5 日暗盘 {{cash(focus.dark5)}}，量比 {{focus.multiple??'—'}}。</p>
           <p>支持因素：{{Object.entries(focus.factors).filter(a=>a[1]>=60).map(a=>a.join(' ')).join(' · ')||'暂无强信号'}}。反方核查：{{focus.counter}} · {{focus.risks.join('、')||'注意事件兑现风险'}}。</p>
@@ -211,6 +258,7 @@ const researchDesk = {
         </template>
       </section>
       <section v-if="tab===12" class="ai-panel">
+        <button class="ai-primary" v-if="data.modelStatus?.interactive" :disabled="aiBusy||data.stale" @click="consult('portfolio')">AI 持仓诊断</button>
         <div class="ai-head"><h2>我的持仓 · 本机记录</h2><button v-if="!profile.notify" @click="enableNotify">开启桌面提醒</button><button v-else @click="profile.notify=false">关闭桌面提醒</button></div>
         <p>记录保存在此浏览器，不发送持仓给服务端。按代码保存或替换，成本自行调整；不含费用、分红和复权。提醒仅在投研页面运行、数据更新时生效。</p>
         <form class="ai-row" @submit.prevent="savePosition"><input placeholder="六位代码" v-model.trim="draft.code" required maxlength="6"><input placeholder="股数" type="number" min="1" required v-model.number="draft.qty"><input placeholder="成本价" type="number" min="0.0001" step="any" required v-model.number="draft.cost"><input type="date" aria-label="买入日" v-model="draft.bought"><input placeholder="研究笔记 / 失效条件" maxlength="300" v-model="draft.note"><button class="ai-primary">保存持仓</button></form>
@@ -239,8 +287,8 @@ const researchDesk = {
         <p v-if="tab">对比基准：{{data.baseline||'等待首份正式归档'}} · 暗盘含估算，流入前三集中度仅按正流入样本计算。</p><p v-if="!tab&&!leaders.length">暂无兼具相对强度和板块广度的样本。</p>
       </section>
       <section class="ai-panel" v-if="tab===7">
-        <h2>投研问答 · 本机条件解析</h2><div class="ai-row"><button v-for="q in examples" @click="asked=question=q">{{q}}</button></div>
-        <form class="ai-row" @submit.prevent="asked=question.trim()"><input v-model="question" placeholder="输入研究问题" maxlength="200"><button class="ai-primary">分析</button></form><p>{{answer.text}}</p>
+        <h2>投研问答</h2><div class="ai-row"><button v-for="q in examples" @click="asked=question=q">{{q}}</button></div>
+        <form class="ai-row" @submit.prevent="asked=question.trim()"><input v-model="question" placeholder="输入研究问题" maxlength="200"><button>本机筛选</button><button type="button" v-if="data.modelStatus?.interactive" class="ai-primary" :disabled="aiBusy||data.stale" @click="consult('ask')">问 AI</button></form><small>问 AI 会发送问题和相关行情，请勿输入私人信息。以下为本机筛选结果：</small><p>{{answer.text}}</p>
       </section>
       <section class="ai-panel" v-if="[0,2,5,7].includes(tab)">
         <div class="ai-head"><h2>{{['重点观察','','智能选股','','','持续跟踪','','匹配结果'][tab]}} · {{shown.length}}</h2><button v-if="tab===0" @click="select('')">智能选股 →</button><button v-if="tab===5" @click="$emit('view','monitor')">智能盯盘 →</button></div>
@@ -249,7 +297,7 @@ const researchDesk = {
         <p v-if="!shown.length">{{tab===5?'点击个股旁的「跟踪」保存观察起点，最多 20 只。':tab===2&&!sector&&!query?guidance:'暂无匹配样本'}}</p>
         <article v-for="s in shown" :key="s.code" class="ai-stock">
           <div class="ai-head"><button class="ai-name" @click="$emit('stock',s.code)">{{s.name}}</button><small>{{s.code}} · {{s.sector}}</small><b>{{s.score??'—'}} 分</b><small>覆盖 {{s.coverage}}%</small><button @click="$emit('toggle',s.code)">{{watchlist.includes(s.code)?'★ 已自选':'+ 加自选'}}</button><button @click="track(s)">{{tracked.some(t=>t.code===s.code)?'取消跟踪':'跟踪'}}</button></div>
-          <div class="ai-row"><span v-for="m in s.modes" class="ai-tag">{{m}}</span><button @click="compare(s.code)">个股研究 →</button><span>{{s.risk}}风险</span><span v-for="n in [1,3,5,7]" :class="tone(s.returns[n])">{{n}}日 {{pct(s.returns[n])}}</span><span>流通 {{s.cap==null?'—':s.cap+'亿'}}</span></div>
+          <div class="ai-row"><span v-for="m in s.modes" class="ai-tag">{{m}}</span><button @click="compare(s.code)">个股研究 →</button><button v-if="tab===2&&data.modelStatus?.interactive" :disabled="aiBusy||data.stale" @click="consult('stock',s)">AI 深度分析</button><span>{{s.risk}}风险</span><span v-for="n in [1,3,5,7]" :class="tone(s.returns[n])">{{n}}日 {{pct(s.returns[n])}}</span><span>流通 {{s.cap==null?'—':s.cap+'亿'}}</span></div>
           <p v-if="tab===5" v-for="t in tracked.filter(t=>t.code===s.code)">自 {{t.asof}} · {{t.price}} 元 / {{t.score}} 分 → {{s.price}} 元 · 未复权变化 {{pct(100*(s.price/t.price-1))}}</p>
           <p>{{s.risks.join(' · ')||s.counter}} · 当日暗盘 {{cash(s.dark)}} / 3 日 {{cash(s.dark3)}} / 5 日 {{cash(s.dark5)}}（当日来源：{{s.source||'缺失'}}）</p>
           <details><summary>评分依据与失效条件</summary><p><span v-for="(v,k) in s.factors">{{k}} {{v}}　</span></p><p>量比 {{s.multiple??'—'}} · GS {{s.gs??'—'}} · 活跃度 {{s.activity?.toFixed(2)??'—'}}（{{s.gsSource||'缺失'}}）</p><p>反证：{{s.counter}}。若板块退潮、出现负面事件或评分跌破筛选线，重新评估。</p>
@@ -290,7 +338,8 @@ const researchDesk = {
         <button @click="sync" :disabled="data.job.running">补齐沪深北近 110 天日线</button>
         <p>稳健：低风险且 ≥65 分；均衡：≥60 分；进取：≥58 分。弱势统一 ≥68 分。恐慌不入选。权重按可用数据归一化，覆盖率是可用权重之和。</p>
         <p>个股权重：板块 15、资金 20、技术 15、量能 10、事件 15、海外 10、基本面 10、位置 5。本地公式为估算，不是实测资金流。北交所使用独立盘后日线，历史不足只供检索。</p>
-        <p>无密钥时使用本地规则。外部模型仅限管理员在服务端启用，对正式报告做独立风险复核，不能改分或下单。</p>
+        <p>模型风险复核 <strong v-if="data.modelStatus?.name">{{data.modelStatus.name}}</strong>：{{data.modelStatus?.enabled?(data.modelStatus.enterprise?'企业模式已启用 · 每交易日 10 个研判时段，非空正式名单另复核一次':'已启用 · 每日最多一次'):data.modelStatus?.configured?'已配置 · 等待有效预算，自动调用已暂停':'未配置 · 仅本地量化'}}</p>
+        <p>07:30、08:30、09:25、10:30、11:35、13:30、14:30、15:30、20:30、22:30 定时研判。无有效行情不生成，不改分或下单。</p>
       </section>
     </template>
   </main>`,

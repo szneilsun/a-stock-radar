@@ -49,3 +49,6 @@
 .ai-desk summary{cursor:pointer}
 .ai-desk .ai-row>input{min-width:120px}
 @media(min-width:900px){.ai-desk .ai-nav{flex-wrap:wrap;gap:4px 22px}}
+
+.ai-desk .ai-prose{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85;color:var(--ink)}
+.ai-desk h3{overflow-wrap:anywhere}

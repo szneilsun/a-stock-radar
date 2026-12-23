@@ -148,6 +148,7 @@ class ResearchTest(unittest.TestCase):
                     RADAR_AI_URL="https://example.org/chat",
                     RADAR_AI_KEY="test",
                     RADAR_AI_MODEL="test",
+                    RADAR_AI_MODE="budget",
                     RADAR_AI_MAX_CALL_CNY="11",
                     RADAR_AI_DAILY_CNY="10",
                 ),
@@ -155,6 +156,34 @@ class ResearchTest(unittest.TestCase):
                 review(db, sample)
                 opener.assert_not_called()
         self.assertEqual(len(self.desk.query({"stamp": [data["generated"][:16]]})["picks"]), 4)
+
+    def test_enterprise_daily_limit(self):
+        from intelligence import model
+
+        env = dict(
+            RADAR_AI_URL="https://example.org/openai/v1/chat/completions",
+            RADAR_AI_KEY="test",
+            RADAR_AI_MODEL="openai/gpt-6-luna",
+            RADAR_AI_MODE="enterprise",
+        )
+        with closing(ledger.connect(self.path)) as db, patch.dict(os.environ, env, clear=True), patch(
+            "urllib.request.build_opener"
+        ) as opener:
+            sample = ledger.save(db, self.desk.build(), True)
+            self.assertTrue(model.status()["enabled"])
+            review(db, dict(sample, picks=[]))
+            opener.assert_not_called()
+            call = opener.return_value.open
+            call.return_value.__enter__.return_value.read.return_value = (
+                b'{"choices":[{"message":{"content":"OK"}}]}'
+            )
+            review(db, sample)
+            review(db, sample)
+            call.assert_called_once()
+            self.assertEqual(json.loads(call.call_args.args[0].data)["model"], "gpt-6-luna")
+            self.assertEqual(db.execute("SELECT content FROM reviews").fetchone()[0], "OK")
+            os.environ["RADAR_AI_MODE"] = "unknown"
+            self.assertFalse(model.status()["enabled"])
 
     def test_settlement_adjustments_and_limits(self):
         dates = [dict(day=str(i), benchmark=101, index_open=100) for i in range(7)]
@@ -199,3 +228,93 @@ class ResearchTest(unittest.TestCase):
             trades = ledger.results(db, self.lab, "2026-09-22")["trades"]
             self.assertEqual(trades[0]["excess"], {"1": 1.0})
             self.assertFalse(trades[1]["returns"])
+
+    def test_roles_and_archive_once(self):
+        from intelligence import analyst
+
+        d = self.desk.analyst
+        report = self.desk.build()
+        now = self.now.replace(hour=15, minute=30)
+        with patch("intelligence.analyst.model.enterprise", return_value=True), patch(
+            "intelligence.analyst.model.settings", return_value=True
+        ), patch("intelligence.analyst.threading.Thread") as t:
+            d.schedule(report, now)
+            d.schedule(report, now)
+            self.assertEqual(t.call_count, 1)
+        with patch("intelligence.analyst.complete", return_value=("分析", 15)) as call:
+            d.publish("2026-09-18 15:30", report)
+            self.assertEqual(call.call_count, 8)
+            self.assertIn("策略统计", call.call_args.args[1])
+        result = d.reports()[0]
+        self.assertEqual((result["tokens"], len(result["opinions"])), (120, 7))
+        self.assertIsNone(analyst.slot_for(now.replace(hour=9, minute=30)))
+        self.assertEqual(len(analyst.SCHEDULE), 10)
+
+    def test_manual_privacy_access_and_limits(self):
+        d = self.desk.analyst
+        with patch("intelligence.analyst.access_code", return_value="only-test"), patch(
+            "intelligence.analyst.model.enterprise", return_value=True
+        ), patch("intelligence.analyst.model.settings", return_value=True), patch(
+            "intelligence.analyst.complete", return_value=("反馈", 10)
+        ) as call:
+            request = dict(kind="portfolio", codes=["600001"], weights=[100], note="private-note", cost=12345)
+            with self.assertRaises(ValueError):
+                d.ask(request, "wrong")
+            with self.assertRaises(ValueError):
+                d.ask(request, "only-test")
+            call.assert_not_called()
+            d.ask(dict(request, consent=True), "only-test")
+            facts = call.call_args.args[1]
+            self.assertNotIn("private-note", str(facts))
+            self.assertNotIn("cost", facts)
+            self.assertEqual(facts["权重百分比"], {"600001": 100})
+            for _ in range(2):
+                d.ask(dict(kind="stock", codes=["600001"]), "only-test")
+            self.assertEqual(call.call_count, 2)
+            for _ in range(3):
+                d.ask(dict(kind="ask", question="样本1"), "only-test")
+            self.assertEqual(call.call_args.args[1]["stocks"][0]["code"], "600001")
+            with self.assertRaisesRegex(ValueError, "限额"):
+                d.ask(dict(kind="ask", question="行情"), "only-test")
+            self.assertEqual(d.reports(), [])
+            self.now += timedelta(days=4)
+            with self.assertRaisesRegex(ValueError, "过期"):
+                d.ask(dict(kind="ask", question="行情"), "only-test")
+
+
+class ModelTest(unittest.TestCase):
+    def test_file_and_budget(self):
+        from intelligence import model
+
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            os.environ, {"CREDENTIALS_DIRECTORY": folder, "RADAR_AI_MODEL": "demo"}, clear=True
+        ):
+            path = Path(folder) / "radar-localai"
+            self.assertIsNone(model.settings())
+            path.write_text("base_url: https://example.org/openai/v1/\napikey: a:b\n")
+            self.assertEqual(
+                model.settings(), ("https://example.org/openai/v1/chat/completions", "a:b", "demo")
+            )
+            self.assertEqual(model.status(), {"configured": True, "enabled": False})
+            os.environ["RADAR_AI_MAX_CALL_CNY"] = "1"
+            self.assertTrue(model.status()["enabled"])
+            os.environ["RADAR_AI_URL"] = "https://other.example.org"
+            self.assertIsNone(model.settings())
+            del os.environ["RADAR_AI_URL"]
+            path.write_text("base_url: http://example.org\napikey: test")
+            self.assertIsNone(model.settings())
+
+    def test_final_only(self):
+        from intelligence.model import final_text
+
+        self.assertEqual(final_text({"message": {"content": "<reasoning>hidden\ntext</reasoning> OK"}}), "OK")
+        for text in ["<reasoning>unfinished", "<think>hidden</think>", None]:
+            with self.assertRaises(ValueError):
+                final_text({"message": {"content": text}})
+
+    def test_provider_prefix(self):
+        from intelligence.model import request_model
+
+        name = "openai/gpt-6-luna"
+        self.assertEqual(request_model("https://example.org/openai/v1/chat/completions", name), "gpt-6-luna")
+        self.assertEqual(request_model("https://example.org/v1/chat/completions", name), name)

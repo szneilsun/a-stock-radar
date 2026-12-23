@@ -785,7 +785,11 @@ class Handler(BaseHTTPRequestHandler):
             size = int(self.headers["Content-Length"])
             if not 0 < size <= 32 * 1024 * 1024:
                 raise ValueError("请求大小须在 32 MB 内")
+            if p == "/api/intelligence" and size > 8192:
+                raise ValueError("研究请求过长")
             body = json.loads(self.rfile.read(size))
+            if p == "/api/intelligence":
+                return self.reply(research_desk.analyst.ask(body, self.headers.get("X-Radar-Access", "")))
             if p == "/api/import":
                 count = store.import_rows(body["rows"])
                 generation = time.time_ns()
