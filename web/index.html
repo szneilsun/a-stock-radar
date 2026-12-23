@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="/watch.css" />
     <link rel="stylesheet" href="/monitor.css" />
     <link rel="stylesheet" href="/theme.css" />
+    <link rel="stylesheet" href="/intelligence.css" />
     <script src="/vue.global.prod.js"></script>
     <script src="/theme.js"></script>
     <script src="/icons.js"></script>
@@ -27,7 +28,7 @@
         <div class="wrap bar">
           <button class="brand" @click="go(0)"><img src="/signal.png" width="32" height="32" alt="">资金雷达</button>
           <nav ref="topNav">
-            <button v-for="i in [0,4,9,1,2,3,5]" :key="i" :class="{active:!reading&&(i===tab||i===0&&tab===6)}" @click="i>=5?openView({5:'lab',6:'funds',9:'monitor'}[i]):go(i)">
+            <button v-for="i in [0,4,9,10,1,2,3,5]" :key="i" :class="{active:!reading&&(i===tab||i===0&&tab===6)}" @click="i>=5?openView({5:'lab',6:'funds',9:'monitor',10:'intelligence'}[i]):go(i)">
               <i-c :n="tabs[i][1]"></i-c>{{tabs[i][0]}}
             </button>
             <button :class="{active:reading}" @click="openView('outlook')"><i-c n="BookOpen"></i-c>盘前研报</button>
@@ -88,6 +89,7 @@
         @back="go(0)" @list="cloudList"></market-cloud>
       <close-review v-if="tab===7&&!code&&!reading&&!cloud" :auto="auto" @stock="detail" @index="indexDetail" @view="openView"></close-review>
       <session-news v-if="tab===8&&!code&&!reading&&!cloud" :auto="auto" @stock="detail" @index="indexDetail"></session-news>
+      <research-desk ref="researchDesk" v-if="tab===10" v-show="!code" :watchlist="watch" :auto="auto" @stock="detail" @toggle="toggle" @view="openView"></research-desk>
       <monitor-desk v-if="tab===9&&!code&&!reading&&!cloud" :market="data" :watchlist="watch" :auto="auto" @stock="detail" @saved="load()" @refresh="load(true)"></monitor-desk>
       <main class="wrap" :class="{'watch-page':tab===4}" v-if="tab<7&&!code&&!reading&&!cloud">
         <div class="title line" v-if="(!hongKong||!hkSelectedCode)&&(!usMarketView||!usSelectedCode)">
@@ -632,6 +634,7 @@
         <div class="line stock-nav">
           <button @click="backToList"><i-c n="ChevronLeft"></i-c>返回{{boardPage?boards[board]:cloud?'板块云图':reading?'盘前研报':shortView?'短线':tabs[tab][0]}}</button>
           <span>/</span>{{isIndex?'指数详情':'个股详情'}}
+          <button v-if="!isIndex" @click="openView('intelligence/'+code)">投研分析</button>
         </div>
         <section class="profile">
               <div class="line flex">
@@ -821,6 +824,7 @@
     <script src="/recap.js"></script>
     <script src="/session.js"></script>
     <script src="/monitor.js"></script>
+    <script src="/intelligence.js"></script>
     <script src="/watch.js"></script>
     <script src="/app.js"></script>
   </body>

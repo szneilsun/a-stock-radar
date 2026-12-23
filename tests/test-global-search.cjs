@@ -140,7 +140,7 @@ assert.equal(state.listSearchOpen,true);
 state.leaveListSearch({currentTarget:{contains:()=>false},relatedTarget:null});
 assert.equal(state.listSearchOpen,false);
 const html=fs.readFileSync(require.resolve('../web/index.html'),'utf8');
-assert.match(html,/i in \[0,4,9,1,2,3,5\]/);
+assert.match(html,/i in \[0,4,9,10,1,2,3,5\]/);
 assert.match(html,/i===0&&tab===6/);
 assert.match(html,/v-if="\(!tab&&!boardPage\)\|\|tab===6"/);
 assert.ok(!html.includes('aria-label="暗盘资金模块"'));

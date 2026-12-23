@@ -1,0 +1,51 @@
+.ai-desk { padding:22px 0 60px; font-size:14px; color:var(--ink); font-variant-numeric:tabular-nums }
+.ai-desk .ai-head,.ai-desk .ai-row,.ai-nav,.ai-hint {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ai-desk .ai-head h1 {font-size:23px;margin:0}
+.ai-desk .ai-head>span,.ai-desk small,.ai-byline,.ai-desk p {color:var(--mute);line-height:1.7}
+.ai-desk p {margin:10px 0; font-size:14px}
+.ai-desk small,.ai-byline {font-size:13px}
+.ai-desk .ai-head button:not(.ai-name):first-of-type,.ai-desk .ai-head small+button {margin-left:auto}
+.ai-nav {margin:18px 0 12px;flex-wrap:nowrap;overflow:auto;border-bottom:1px solid var(--edge);gap:24px}
+.ai-nav button {white-space:nowrap;padding:10px 0 13px;color:var(--secondary);border-bottom:3px solid transparent;font-size:15px}
+.ai-nav .chosen {font-weight:650;color:var(--accent);border-color:var(--accent)}
+.ai-desk .ai-panel {margin:14px 0;border:1px solid var(--edge);border-radius:12px;background:var(--surface);padding:20px;overflow:hidden}
+.ai-desk .ai-market {border-top:3px solid var(--accent)}
+.ai-desk .ai-panel h2 {margin:0;font-size:18px;line-height:1.6;padding:0;border:0}
+.ai-desk .ai-market h2 {font-size:23px;color:var(--accent)}
+.ai-grid,.ai-peer,.ai-settings {display:grid;gap:12px;grid-template-columns:repeat(6,minmax(0,1fr));margin:16px 0 0}
+.ai-grid>div,.ai-peer button {border-radius:8px;padding:14px;background:var(--canvas);text-align:left}
+.ai-grid strong,.ai-peer small {display:block;margin-top:5px}
+.ai-grid strong {font-size:22px}
+.ai-meter {height:4px;border-radius:4px;background:var(--edge);margin:9px 0;overflow:hidden}
+.ai-meter i {display:block;background:var(--red);height:100%}
+.ai-desk .ai-rise {color:var(--red)} .ai-desk .ai-fall {color:var(--green)}
+.ai-desk .ai-warn,.ai-hint {padding:12px 16px;border-radius:8px;margin-top:12px;background:var(--warning-bg);color:var(--warning-text)}
+.ai-desk a,.ai-desk .ai-panel button,.ai-hint button,.ai-desk summary {color:var(--accent);cursor:pointer}
+.ai-desk a {display:block;line-height:1.8;overflow-wrap:anywhere;text-decoration:none}
+.ai-desk .ai-panel button:hover,.ai-desk a:hover {text-decoration:underline}
+.ai-hint,.ai-tag {background:var(--soft);color:var(--accent)}
+.ai-tag {border-radius:5px;padding:3px 7px}
+.ai-scroll {overflow:auto;margin-top:12px}
+.ai-desk table {width:100%;min-width:690px;table-layout:auto;border-collapse:collapse;font-size:14px}
+.ai-desk table :is(th,td) {text-align:right;padding:12px 10px;white-space:nowrap;border-bottom:1px solid var(--edge);position:static;width:auto;background:transparent}
+.ai-desk table :is(th,td):first-child {text-align:left}
+.ai-desk table th {color:var(--mute);background:var(--canvas);font-weight:500}
+.ai-stock {border-top:1px solid var(--edge);padding:16px 0 0;margin-top:15px}
+.ai-stock .ai-name {font-weight:650;font-size:17px;color:var(--ink)!important}
+.ai-desk .ai-row {margin-top:12px;gap:10px 18px}
+.ai-desk input:not([type=checkbox]),.ai-desk select {height:38px;border:1px solid var(--edge);border-radius:7px;background:var(--canvas);padding:0 12px;color:var(--ink);min-width:0;max-width:100%}
+.ai-desk .ai-row input {flex:1}
+.ai-desk button.ai-primary {background:var(--accent);color:var(--on-accent);border-radius:7px;padding:10px 18px}
+.ai-settings,.ai-peer {grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:18px}
+.ai-settings label {display:grid;gap:8px;color:var(--secondary)}
+@media(max-width:1050px){.ai-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:680px){.ai-grid,.ai-peer,.ai-settings{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ai-desk .ai-panel{padding:13px}.ai-grid>div,.ai-peer button{padding:10px}.ai-desk .ai-head{gap:8px}.ai-desk .ai-head h1{font-size:19px}.ai-desk .ai-row{gap:10px}.ai-desk input,.ai-desk select{font-size:16px}.ai-desk .ai-row input{flex-basis:65%}.ai-desk .ai-head>span{font-size:12px}.ai-desk table{min-width:640px}.ai-desk small{font-size:12px}.ai-nav{gap:18px}}
+/* Space for the extra desk without obscuring the closing-review tab. */
+@media(min-width:1301px) and (max-width:1500px){.bar nav{gap:10px}.bar nav button{font-size:14px}.bar{gap:12px}}
+@media(min-width:1501px) and (max-width:1760px){.bar nav{gap:14px}.bar nav button svg{display:none}}
+.ai-desk .ai-peer>div{background:var(--canvas);padding:14px;border-radius:9px;overflow-wrap:anywhere}
+.ai-desk .ai-peer>div p{margin:4px 0 0}
+.ai-desk details{padding:8px 0}
+.ai-desk summary{cursor:pointer}
+.ai-desk .ai-row>input{min-width:120px}
+@media(min-width:900px){.ai-desk .ai-nav{flex-wrap:wrap;gap:4px 22px}}

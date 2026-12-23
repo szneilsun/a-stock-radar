@@ -16,6 +16,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import archive
+from intelligence.service import Desk
+from intelligence import disclosures
 import briefing
 import calibration
 import engine
@@ -651,6 +653,21 @@ def current_view():
     return views.get(key, build_dashboard)
 
 
+def research_us_market():
+    # Avoid repeatedly loading the full US market while New York is closed.
+    cache = DATA / 'usmarket.json'
+    if cache.exists() and 0 <= time.time() - cache.stat().st_mtime < 3600 and 7 <= now().hour < 20:
+        return
+    usmarket.query(DATA)
+
+
+research_desk = Desk(DATA, lab, now, current_view, (
+    lambda: session_news(False), lambda: hongkong.query(DATA), research_us_market,
+    lambda: disclosures.forward(DATA, now(), save), lambda: disclosures.institution(DATA, now(), save),
+    lambda: disclosures.notices(DATA, now(), save), lambda: disclosures.financials(DATA, now(), save),
+))
+
+
 def publish_market():
     try:
         full, _ = current_view()
@@ -818,6 +835,8 @@ class Handler(BaseHTTPRequestHandler):
                 if action in ("create", "step"):
                     return self.reply(simulation.paper(lab, body))
                 raise ValueError("未知研究操作")
+        elif p == "/api/intelligence":
+            return self.reply(research_desk.query(parse_qs(route.query)))
         elif p == "/api/version":
             return self.reply({"name": "radar", "version": VERSION})
         elif p == "/api/update":
@@ -1060,6 +1079,7 @@ if __name__ == "__main__":
             input(f"无法启动，请检查端口 {port} 是否已占用。按回车退出。")
         sys.exit(1)
     threading.Thread(target=schedule, daemon=True).start()
+    threading.Thread(target=research_desk.run, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}"
     print(f"资金雷达 v{VERSION} {url}", flush=True)
     if PACKAGED and (sys.platform == "win32" or "--no-browser" not in sys.argv):

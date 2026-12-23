@@ -2,6 +2,8 @@
 
 本机运行的 A 股研究台，提供市场总览、板块云图、短线股池、个股分时与 K 线、F10、自选监控、盘前研报、盘后复盘、回测和模拟交易。
 
+[AI 投研中心使用说明](智能投研.md) · 多周期选股、个性化跟踪与正式报告验证。
+
 ## 快速启动
 
 Windows 10/11 x64：从 [Releases](https://github.com/szneilsun/a-stock-radar/releases) 下载 Windows EXE，双击自动打开浏览器，无需命令行或 Python。关闭网页后服务仍在运行。右键任务栏通知区域的雷达图标，选择「打开资金雷达」或「停止服务并退出」。数据目录为 `%LOCALAPPDATA%\AStockRadar`，可通过 `RADAR_DATA` 覆盖。

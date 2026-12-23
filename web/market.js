@@ -227,7 +227,8 @@ const marketViews = {
         document.title = '自选监控 · 资金雷达';
         return;
       }
-      const channels = { usmarket: 0, hongkong: 0, funds: 6, recap: 7, session: 8, monitor: 9 };
+      const channels = { usmarket: 0, hongkong: 0, funds: 6, recap: 7, session: 8, monitor: 9, intelligence: 10 };
+      if (/^intelligence\/\d{6}$/.test(path)) channels[path] = 10;
       if (Object.hasOwn(this.labTabs, path) || Object.hasOwn(channels, path)) {
         this.tab = channels[path] ?? 5;
         if (this.tab === 5) this.labMode = path;
@@ -261,6 +262,7 @@ const marketViews = {
       history.replaceState({ ...history.state, scroll: window.scrollY }, '', location.href);
       history.pushState(null, '', '#/' + view);
       this.route();
+      if (view.startsWith('intelligence/')) this.$nextTick(() => this.$refs.researchDesk?.route());
     },
     async loadPools(force = false) {
       if (this.poolBusy) return;

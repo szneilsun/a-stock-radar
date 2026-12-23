@@ -13,12 +13,17 @@ from datetime import date, datetime, timedelta, timezone
 import quotes
 
 
-def read_package(payload, day):
+def read_package(payload, day, beijing=False):
     # TDX .cod/.md1 layout documented by simonlin1212/a-stock-data §1.3.
     suffix = day.replace("-", "")[2:]
     rows = {}
     with zipfile.ZipFile(io.BytesIO(payload)) as z:
-        for market, prefixes in [("sh", ("60", "68")), ("sz", ("00", "30"))]:
+        markets = [("sh", ("60", "68")), ("sz", ("00", "30"))]
+        if beijing:
+            if "bj" + suffix + ".cod" not in z.namelist():
+                return []
+            markets = [("bj", ("920",))]
+        for market, prefixes in markets:
             base = market + suffix
             if any(z.getinfo(base + ext).file_size > 64000000 for ext in (".cod", ".md1")):
                 raise ValueError("盘后包过大")
@@ -44,12 +49,12 @@ def read_package(payload, day):
                     raise ValueError("日线价格异常")
                 label = name.split(b"\0")[0].decode("gbk").strip()
                 rows[code] = (day, code, label, prev, op, high, low, close, volume, amount)
-            if sum(c.startswith(prefixes) for c in rows) < 1000:
+            if not beijing and sum(c.startswith(prefixes) for c in rows) < 1000:
                 raise ValueError("沪深市场覆盖不足")
     return list(rows.values())
 
 
-def calendar(start, end):
+def calendar(start, end, opens=None):
     # One request per year keeps each response below the vendor's bar limit.
     values = {}
     for year in range(start.year, end.year + 1):
@@ -59,6 +64,8 @@ def calendar(start, end):
         for row in rows:
             if a <= date.fromisoformat(row[0]) <= b and quotes._number(row[2]) > 0:
                 values[row[0]] = float(row[2])
+                if opens is not None and quotes._number(row[1]) > 0:
+                    opens[row[0]] = float(row[1])
     if not values:
         raise ValueError("区间内无可核实的交易日")
     return values
@@ -73,8 +80,12 @@ class Archive:
             db.executescript("""
                 PRAGMA journal_mode=WAL;
                 CREATE TABLE IF NOT EXISTS sessions(day TEXT PRIMARY KEY, benchmark REAL, n INTEGER);
+                CREATE TABLE IF NOT EXISTS benchmark_open(day TEXT PRIMARY KEY, price REAL);
                 CREATE TABLE IF NOT EXISTS coverage(start TEXT,end TEXT,PRIMARY KEY(start,end));
                 CREATE TABLE IF NOT EXISTS prices(
+                  day TEXT,code TEXT,name TEXT,prev REAL,open REAL,high REAL,low REAL,close REAL,
+                  volume INTEGER,amount REAL,PRIMARY KEY(day,code)) WITHOUT ROWID;
+                CREATE TABLE IF NOT EXISTS bj_prices(
                   day TEXT,code TEXT,name TEXT,prev REAL,open REAL,high REAL,low REAL,close REAL,
                   volume INTEGER,amount REAL,PRIMARY KEY(day,code)) WITHOUT ROWID;
                 CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY, state TEXT);
@@ -100,24 +111,28 @@ class Archive:
         if not self.lock.acquire(False):
             raise ValueError("已有入库任务运行中")
         self.job = dict(running=True, done=0, total=0, failed=[], current="")
-        threading.Thread(target=self.ingest, args=(start, end), daemon=True).start()
+        threading.Thread(target=self.ingest, args=(start, end, params.get("include_bj") is True), daemon=True).start()
         return self.job.copy()
 
-    def ingest(self, start, end):
+    def ingest(self, start, end, include_bj=False):
         try:
-            sessions = calendar(start, end)
+            opens = {}
+            sessions = calendar(start, end, opens)
             with closing(self.connect()) as db:
                 with db:
+                    db.executemany("INSERT OR IGNORE INTO benchmark_open VALUES (?,?)", opens.items())
                     db.executemany(
                         "INSERT OR IGNORE INTO sessions(day,benchmark) VALUES (?,?)", sessions.items()
                     )
                     db.execute(
                         "INSERT OR IGNORE INTO coverage VALUES (?,?)", (start.isoformat(), end.isoformat())
                     )
+                existing = {r[0] for r in db.execute("SELECT day FROM sessions WHERE n>0")}
+                bj_days = {r[0] for r in db.execute("SELECT DISTINCT day FROM bj_prices")} if include_bj else set()
                 todo = [
                     d
                     for d in sessions
-                    if not db.execute("SELECT n FROM sessions WHERE day=?", (d,)).fetchone()[0]
+                    if d not in existing or (include_bj and d not in bj_days)
                 ]
                 self.job["total"] = len(todo)
                 for day in sorted(todo, reverse=True):
@@ -130,14 +145,21 @@ class Archive:
                         )
                         for attempt in range(2):
                             try:
-                                rows = read_package(quotes._get(url, timeout=35), day)
+                                payload = quotes._get(url, timeout=35)
+                                rows = [] if day in existing else read_package(payload, day)
                                 break
                             except OSError:
                                 if attempt or self.job.get("stop"):
                                     raise
+                        try:
+                            bj = read_package(payload, day, beijing=True)
+                        except (KeyError, ValueError, struct.error, zipfile.BadZipFile):
+                            bj = []  # Optional market; never discard the verified Shanghai/Shenzhen rows.
                         with db:
-                            db.executemany("INSERT INTO prices VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
-                            db.execute("UPDATE sessions SET n=? WHERE day=?", (len(rows), day))
+                            db.executemany("INSERT OR IGNORE INTO bj_prices VALUES (?,?,?,?,?,?,?,?,?,?)", bj)
+                            if rows:
+                                db.executemany("INSERT INTO prices VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
+                                db.execute("UPDATE sessions SET n=? WHERE day=?", (len(rows), day))
                     except Exception as exc:
                         self.job["failed"].append(day + " " + type(exc).__name__)
                     self.job["done"] += 1

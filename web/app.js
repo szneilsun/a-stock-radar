@@ -423,6 +423,7 @@ const app = createApp({
       ['盘后复盘', 'Clock3'],
       ['盘中新闻', 'Radar'],
       ['智能盯盘', 'Bell'],
+      ['AI投研中心', 'Radar'],
     ],
     data: { stocks: [], indices: [], rules: {}, strategies: {}, feeds: {}, last: {} },
     tab: 0,
@@ -2146,4 +2147,5 @@ app.component('trade-lab', tradeLab);
 app.component('close-review', closeReview);
 app.component('session-news', sessionNews);
 app.component('monitor-desk', monitorDesk);
+app.component('research-desk', researchDesk);
 app.mount('#app');
