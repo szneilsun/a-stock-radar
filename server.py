@@ -192,10 +192,20 @@ def cache():
     return snapshot
 
 
+quote_poll = market_clock.QuotePoll()
+
+
+def probe_quotes(tick):
+    previous = cache()["indices"]
+    if quotes.indices_changed(previous) and quote_poll.last_full < tick:
+        sync("quotes")
+
+
 def sync(key):
     global latest_check, generation
     if not locks[key].acquire(False):
         return
+    started = time.monotonic()
     try:
         state[key] = {"status": "更新中"}
         if key == "quotes":
@@ -205,6 +215,11 @@ def sync(key):
             if latest_check["reason"]:
                 raise ValueError(latest_check["reason"])
             result["quality"] = latest_check
+            if result == previous and (DATA / "market.json").exists():
+                state[key] = {"status": "同步成功", "at": now().strftime("%m-%d %H:%M:%S")}
+                if trading():
+                    publish_market()
+                return
             save(DATA / "market.json", result)
             if "09:30" <= result["asof"][11:16] < "13:00":
                 morning = intranews.market(result)
@@ -231,18 +246,24 @@ def sync(key):
     except Exception as error:
         state[key] = {"status": "更新失败", "error": type(error).__name__}
     finally:
+        if key == "quotes":
+            quote_poll.record(started, state[key]["status"] == "同步成功")
         locks[key].release()
     if state[key]["status"] == "同步成功":
         publish_market()
 
 
-def refresh():
-    return [pool.submit(sync, k) for k in state if k == "quotes" or feeds[k]]
+def refresh(include_quotes=True):
+    jobs = [pool.submit(sync, key) for key, url in feeds.items() if url]
+    if include_quotes:
+        jobs.append(pool.submit(sync, "quotes"))
+    return jobs
 
 
 def schedule():
     last_sync = float("-inf")
-    next_archive_check = 0
+    next_archive_check = next_review = 0
+    full_job = None
     calendar_day = None
     while not restart_pending.is_set():
         tick = time.monotonic()
@@ -250,8 +271,22 @@ def schedule():
             calendar_day = now().date()
             pool.submit(refresh_calendar)
         if tick - last_sync >= sync_seconds():
-            refresh()
+            refresh(include_quotes=False)
             last_sync = tick
+        dt = now()
+        if (full_job is None or full_job.done()) and not locks["quotes"].locked():
+            action = quote_poll.due(dt, tick)
+            if action == "full":
+                full_job = pool.submit(sync, "quotes")
+            elif action == "probe":
+                quote_poll.last_probe = tick
+                pool.submit(probe_quotes, tick)
+        # Today's recap can gain news even when the closing prices are unchanged.
+        if tick >= next_review and market_clock.phase(dt) == "收盘":
+            next_review = tick + 600
+            snap = cache()
+            if snap["asof"] >= dt.strftime("%Y-%m-%d 15:00"):
+                pool.submit(close_review, snapshot=snap, summarize=False)
         base = DATA / "concepts.json" if (DATA / "concepts.json").exists() else ROOT / "concepts.json"
         if not base.exists() or time.time() - base.stat().st_mtime > 86400:
             pool.submit(update_concepts)
@@ -469,7 +504,7 @@ def session_news(force, day=""):
         return result
 
 
-def close_review(day="", force=False, snapshot=None):
+def close_review(day="", force=False, snapshot=None, summarize=True):
     with recap_lock:
         snap = snapshot or cache()
         current = snap["asof"][:10] if snap["asof"][11:16] >= "15:00" else ""
@@ -483,7 +518,7 @@ def close_review(day="", force=False, snapshot=None):
             raise ValueError("该交易日没有收盘存档")
         path = DATA / f"close-{day}.json"
         report = load(path, {})
-        if day == current and report.get("asof", "") <= snap["asof"]:
+        if day == current and (summarize or not report) and report.get("asof", "") <= snap["asof"]:
             report.update(recap.summarize(snap))
             save(path, report)
         stamp = now().strftime("%Y-%m-%d %H:%M")

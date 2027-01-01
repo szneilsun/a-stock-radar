@@ -484,6 +484,19 @@ def index_spark(item, chart, previous):
 _directory = {}
 
 
+def indices_changed(previous):
+    """One small request; incomplete probes cannot trigger a full download."""
+    old = {item["code"]: item for item in previous}
+    try:
+        current = _quotes(_INDICES)
+        if not all(code in current and "amount" in current[code][1] for code in _INDICES):
+            return False
+        return any(current[code][1][field] != old.get(code, {}).get(field)
+                   for code in _INDICES for field in ("asof", "price", "amount"))
+    except _ERRORS:
+        return False
+
+
 def snapshot(previous_snapshot=None):
     """Latest provider timestamp (China time), yuan amounts and percentage points."""
     deadline = monotonic() + 12

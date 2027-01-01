@@ -58,6 +58,39 @@ def trading(dt):
     return phase(dt) in ("早盘", "午盘")
 
 
+def quote_seconds(dt):
+    """Full-market polling only, including the opening auction (Shanghai time)."""
+    if dt.weekday() >= 5 or holiday(dt):
+        return 3600
+    clock = dt.strftime("%H:%M")
+    for end, seconds in (("08:30", 3600), ("09:15", 300), ("11:30", 5),
+                         ("12:55", 300), ("13:00", 30), ("15:00", 5),
+                         ("15:15", 30), ("16:30", 180)):
+        if clock < end:
+            return seconds
+    return 1800
+
+
+class QuotePoll:
+    def __init__(self):
+        self.last_full = self.last_probe = float("-inf")
+        self.failures = 0
+
+    def due(self, dt, tick):
+        interval = quote_seconds(dt)
+        if self.failures:
+            interval = min(interval, 30 * 2 ** min(self.failures - 1, 5))
+        if tick - self.last_full >= interval:
+            return "full"
+        if interval >= 1800 and tick - self.last_probe >= 600:
+            return "probe"
+        return None
+
+    def record(self, started, success):
+        self.last_full = self.last_probe = started
+        self.failures = 0 if success else self.failures + 1
+
+
 def calendar(dt):
     start = dt.date()
     days = [start + timedelta(days=n) for n in range(32)]
