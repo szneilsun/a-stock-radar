@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import tempfile
 import unittest
@@ -45,7 +46,11 @@ class QuotePollTests(unittest.TestCase):
 
     def test_manual_refresh_and_same_stamp_correction(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, RADAR_DATA=tmp):
-            import server
+            # Load a private server instance without opening unrelated SQLite stores.
+            spec = importlib.util.find_spec("server")
+            server = importlib.util.module_from_spec(spec)
+            with patch("indicators.Store"), patch("archive.Archive"), patch("intelligence.service.Desk"):
+                spec.loader.exec_module(server)
             with patch.object(server, 'pool') as pool, patch.object(server, 'feeds', {'dark': 'url', 'gs': None}):
                 server.refresh(False)
                 pool.submit.assert_called_once_with(server.sync, 'dark')
