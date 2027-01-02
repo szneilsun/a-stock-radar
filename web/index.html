@@ -680,7 +680,7 @@
                   </div>
                   <div class="stock-quote-context">
                     <div class="stock-industry-line">
-                      <button v-if="stockHeaderIndustry" class="stock-industry-link" @click="go(0);pickSector(stockHeaderIndustry)" title="查看行业股票；涨跌为有效成交股票的等权平均，非官方指数">
+                      <button v-if="stockHeaderIndustry" class="stock-industry-link" @click="openIndustry(stockHeaderIndustry.name)" title="查看行业股票；涨跌为有效成交股票的等权平均，非官方指数">
                         所属行业：{{stockHeaderIndustry.name}} <span :class="tone(stockHeaderIndustry.pct)">{{pct(stockHeaderIndustry.pct)}}</span><i-c n="ChevronRight" :s="15"></i-c>
                       </button>
                       <span v-else class="stock-industry-empty">所属行业：—</span>

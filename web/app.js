@@ -1594,6 +1594,12 @@ const app = createApp({
       this.sort = 'amount';
       this.openView('board/' + id);
     },
+    openIndustry(name) {
+      if (!name) return;
+      // Capture the detail's industry before go() clears code and stock state.
+      this.go(0);
+      this.pickSector({ name });
+    },
     pickSector({ name }) {
       this.sector = name;
       this.concept = this.q = '';
