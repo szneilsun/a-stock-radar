@@ -188,6 +188,15 @@ def _quotes(symbols, delisted=None):
                             item["volumeMultiple"] = ratio
                     except (ValueError, TypeError):
                         pass
+                # Tencent field 39 is PE (TTM), matching rank API's pe_ttm.
+                # Do not substitute annualized (field 52) or static (field 53) PE.
+                if len(f) > 39:
+                    try:
+                        pe = _number(f[39])
+                        if pe != 0:  # Zero is a provider placeholder for unavailable PE.
+                            item["pe"] = pe
+                    except (ValueError, TypeError):
+                        pass
                 for key, raw in zip(("floatCap", "totalCap"), f[44:46]):
                     try:
                         cap = _number(raw)

@@ -641,7 +641,7 @@ const app = createApp({
         { label: '昨收', value: num(q.previous) },
         { label: '最低', value: num(q.low), tone: priceTone(q.low) },
         { label: '成交额', value: money(q.amount) },
-        { label: '市盈率', value: num(q.pe) },
+        { label: '市盈率（TTM）', value: num(q.pe) },
         { label: '换手率', value: num(q.turnover, '%') },
         { label: '总市值', value: money(q.totalCap) },
       ];

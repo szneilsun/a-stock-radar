@@ -33,7 +33,7 @@ _POOLS = {
 }
 STRATEGIES = {key: spec[0] for key, spec in _POOLS.items()}
 RULES = {key: spec[1] for key, spec in _POOLS.items()}
-_QUOTE = ("name", "price", "pct", "change", "amount", "turnover", "sector", "floatCap", "totalCap", "asof", "volumeMultiple", "previous", "open", "high", "low", "volume")
+_QUOTE = ("name", "price", "pct", "change", "amount", "turnover", "sector", "floatCap", "totalCap", "asof", "volumeMultiple", "previous", "open", "high", "low", "volume", "pe")
 _INDICATORS = (
     "power",
     "time",
