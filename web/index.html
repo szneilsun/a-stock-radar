@@ -637,19 +637,19 @@
           <button v-if="!isIndex" @click="openView('intelligence/'+code)">投研分析</button>
         </div>
         <section class="profile" :class="{'stock-quote-profile':!isIndex}">
-              <div class="line flex">
+              <div class="line flex stock-title-line">
                 <h1 v-if="isIndex">{{stock.name||'指数行情'}}</h1>
                 <div v-if="isIndex" class="listing-meta"><small>{{code.toUpperCase()}}</small><span>指数</span></div>
                 <h1 v-if="!isIndex"><button class="stock-name" @click="openF10" title="查看公司 F10 资料">{{stock.name||code}}<span>F10</span></button></h1>
                 <div v-if="!isIndex" class="listing-meta">
-                  <small>{{code}}{{stock.sector&&stock.sector!=='未分类'?' · '+stock.sector:''}}</small>
+                  <small>{{code}}</small>
                   <a :href="'#/board/'+listing.market" @click.prevent="openBoard(listing.market)" :title="'查看'+listing.exchange+'全部股票'">{{listing.badge}}</a>
                   <a v-if="listing.board" :href="'#/board/'+listing.board" @click.prevent="openBoard(listing.board)" :title="'查看'+boards[listing.board]+'全部股票'">{{listing.label}}</a>
                 </div>
                 <div class="push"></div>
-                <button v-if="!isIndex" class="box" @click="toggle(code)">
+                <button v-if="!isIndex" class="box stock-watch-toggle" @click="toggle(code)" :aria-label="watch.includes(code)?'移除自选':'加自选'">
                   <i-c n="Star" :class="{gold:watch.includes(code)}"></i-c
-                  >{{watch.includes(code)?'已自选':'加自选'}}
+                  ><span>{{watch.includes(code)?'已自选':'加自选'}}</span>
                 </button>
               </div>
               <div v-if="isIndex" class="overview-line">
@@ -672,8 +672,8 @@
                         所属行业：{{stockHeaderIndustry.name}} <span :class="tone(stockHeaderIndustry.pct)">{{pct(stockHeaderIndustry.pct)}}</span><i-c n="ChevronRight" :s="15"></i-c>
                       </button>
                       <span v-else class="stock-industry-empty">所属行业：—</span>
-                      <button v-if="stockHeaderConcepts.length>2" class="stock-concept-expand" @click="moreTags=!moreTags" :aria-expanded="moreTags" aria-controls="stock-header-concepts">
-                        {{moreTags?'收起所属板块':'查看所属板块'}}<i-c :n="moreTags?'ChevronUp':'ChevronDown'" :s="16"></i-c>
+                      <button v-if="stockHeaderConcepts.length>2" class="stock-concept-expand" @click="moreTags=!moreTags" :aria-expanded="moreTags" :aria-label="moreTags?'收起所属板块':'查看所属板块'" aria-controls="stock-header-concepts">
+                        <span>{{moreTags?'收起所属板块':'查看所属板块'}}</span><i-c :n="moreTags?'ChevronUp':'ChevronDown'" :s="16"></i-c>
                       </button>
                     </div>
                     <div v-if="stockHeaderConcepts.length" id="stock-header-concepts" class="stock-concept-grid">
@@ -689,7 +689,7 @@
                     <dt>{{fact.label}}</dt><dd :class="fact.tone">{{fact.value}}</dd>
                   </div>
                 </dl>
-                <div class="stock-quote-foot"><small>行情时间 {{headline.stamp||'—'}}</small><small>板块涨跌 · 有效成交股票等权平均</small></div>
+                <div class="stock-quote-foot" title="板块涨跌为有效成交股票等权平均，非官方板块指数"><small>行情时间 {{headline.stamp||'—'}}</small><small>板块涨跌 · 有效成交股票等权平均</small></div>
               </template>
         </section>
         <section v-if="!isIndex&&!code.startsWith('920')" class="formula-bar">

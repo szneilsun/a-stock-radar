@@ -31,4 +31,11 @@ const template=html.slice(html.indexOf('<div id="app"'),html.indexOf('<script sr
 const errors=[];vueCtx.Vue.compile(template,{decodeEntities:value=>value,onError:error=>errors.push(error)});
 assert.equal(errors.length,0,errors.map(error=>error.message).join('\n'));
 assert.match(html,/v-if="isIndex" class="overview-line"/);
+const css=fs.readFileSync(require.resolve('../web/style.css'),'utf8');
+const compact=css.slice(css.indexOf('/* Compact A-share'));
+assert.match(compact,/grid-template-columns: 104px minmax\(0, 1fr\)/);
+assert.match(compact,/stock-quote-facts \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/);
+assert.doesNotMatch(compact,/repeat\(2, minmax\(0, 1fr\)\).*stock-quote-facts/);
+assert.match(html,/class="box stock-watch-toggle"/);
+assert.match(html,/:aria-label="moreTags/);
 console.log('PASS: stock header formatting, colors, missing data, session consistency, equal-weight concepts and Vue template compilation.');

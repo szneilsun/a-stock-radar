@@ -2327,46 +2327,71 @@ code {
   .mobile-hk-quotes .hk-list-star svg { width: 16px; height: 16px; }
 }
 
-/* A-share detail quote header; keep index and overseas quote layouts isolated. */
-.stock-quote-profile > .line { gap: 12px; flex-wrap: wrap; }
-.stock-quote-top { display: grid; grid-template-columns: minmax(190px, .7fr) minmax(0, 2fr); gap: 32px; align-items: center; margin-top: 22px; }
-.stock-quote-price { font-variant-numeric: tabular-nums; }
-.stock-quote-price strong { display: block; font-size: clamp(48px, 5vw, 64px); font-weight: 500; line-height: 1.08; letter-spacing: -2px; }
-.stock-quote-change { display: flex; gap: 20px; margin-top: 10px; font-size: 21px; white-space: nowrap; }
+/* Compact A-share quote summary: price + sectors, then three rows of facts. */
+.stock-quote-profile { padding: 14px 18px; }
+.stock-quote-profile > .line { gap: 8px; flex-wrap: wrap; }
+.stock-quote-profile h1 { font-size: 20px; }
+.stock-quote-top { display: grid; grid-template-columns: minmax(130px, .6fr) minmax(0, 2fr); gap: 20px; align-items: center; margin-top: 12px; }
+.stock-quote-price { min-width: 0; font-variant-numeric: tabular-nums; }
+.stock-quote-price strong { display: block; font-size: 40px; font-weight: 550; line-height: 1.08; letter-spacing: -1px; white-space: nowrap; }
+.stock-quote-change { display: flex; gap: 10px; margin-top: 4px; font-size: 14px; white-space: nowrap; }
 .stock-quote-context { min-width: 0; }
-.stock-industry-line { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 10px; color: var(--mute); font-size: 13px; }
-.stock-industry-link, .stock-concept-expand { display: inline-flex; align-items: center; gap: 6px; text-align: left; min-height: 32px; }
+.stock-industry-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; color: var(--mute); font-size: 12px; }
+.stock-industry-link, .stock-concept-expand { display: inline-flex; align-items: center; gap: 3px; text-align: left; min-height: 28px; }
+.stock-industry-link { min-width: 0; }
 .stock-industry-link:hover, .stock-concept-expand:hover { color: var(--accent); }
-.stock-concept-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.stock-concept-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 10px 12px; background: var(--subtle); border-radius: 5px; min-height: 66px; min-width: 0; }
+.stock-concept-expand { flex-shrink: 0; }
+.stock-concept-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.stock-concept-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 4px 6px; background: var(--subtle); border-radius: 3px; min-height: 40px; min-width: 0; }
 .stock-concept-tile.up { background: var(--up-soft); }
 .stock-concept-tile.down { background: color-mix(in srgb, var(--green) 10%, var(--surface)); }
-.stock-concept-tile > span { color: var(--ink); font-size: 15px; overflow-wrap: anywhere; }
-.stock-concept-tile > b { font-size: 18px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.stock-concept-tile > span { color: var(--ink); font-size: 12px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stock-concept-tile > b { font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; }
 .stock-concept-tile:hover { outline: 1px solid currentColor; outline-offset: -1px; }
-.stock-concept-empty { padding: 18px 0; color: var(--mute); font-size: 13px; }
-.stock-quote-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 40px; margin: 24px 0 0; }
-.stock-quote-fact { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; min-width: 0; }
-.stock-quote-fact dt { color: var(--mute); font-size: 15px; white-space: nowrap; }
-.stock-quote-fact dd { margin: 0; font-size: 20px; font-weight: 550; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.stock-quote-foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--edge); color: var(--mute); }
+.stock-concept-empty { padding: 8px 0; color: var(--mute); font-size: 12px; }
+.stock-quote-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 24px; margin: 10px 0 0; }
+.stock-quote-fact { display: flex; justify-content: space-between; align-items: baseline; gap: 5px; min-width: 0; }
+.stock-quote-fact dt { color: var(--mute); font-size: 12px; white-space: nowrap; }
+.stock-quote-fact dd { margin: 0; font-size: 14px; font-weight: 550; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stock-quote-foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 3px 12px; margin-top: 8px; color: var(--mute); }
+.stock-quote-foot small { font-size: 10px; }
 @media (max-width: 760px) {
-  .stock-quote-top { grid-template-columns: 170px minmax(0, 1fr); gap: 20px; }
-  .stock-quote-change { gap: 14px; font-size: 18px; }
-  .stock-quote-facts { column-gap: 22px; }
-  .stock-quote-fact dt { font-size: 13px; }
-  .stock-quote-fact dd { font-size: 17px; }
+  .stock-quote-top { grid-template-columns: 130px minmax(0, 1fr); gap: 12px; }
+  .stock-quote-facts { column-gap: 14px; }
 }
 @media (max-width: 600px) {
-  .stock-quote-top { grid-template-columns: minmax(0, 1fr); gap: 20px; margin-top: 18px; }
-  .stock-quote-price strong { font-size: 58px; }
-  .stock-quote-change { font-size: 20px; gap: 20px; }
-  .stock-quote-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
-  .stock-quote-fact { gap: 6px; }
-  .stock-industry-link, .stock-concept-expand { min-height: 44px; }
+  .stock-quote-profile { padding: 10px; }
+  .stock-quote-profile > .stock-title-line { flex-wrap: nowrap; gap: 5px; }
+  .stock-quote-profile h1 { font-size: 16px; min-width: 0; }
+  .stock-quote-profile .stock-name { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .stock-quote-profile .stock-name span { font-size: 9px; padding: 2px 3px; }
+  .stock-quote-profile .listing-meta { gap: 3px; flex-wrap: nowrap; }
+  .stock-quote-profile .listing-meta small { font-size: 11px; }
+  .stock-quote-profile .listing-meta a { font-size: 10px; min-width: 18px; padding: 0 3px; height: 18px; }
+  .stock-watch-toggle { padding: 4px; }
+  .stock-watch-toggle span { display: none; }
+  .stock-quote-top { grid-template-columns: 104px minmax(0, 1fr); gap: 8px; margin-top: 8px; align-items: start; }
+  .stock-quote-price strong { font-size: 32px; letter-spacing: -1px; }
+  .stock-quote-change { font-size: 12px; gap: 6px; }
+  .stock-industry-line { gap: 2px; font-size: 10px; margin-bottom: 2px; }
+  .stock-industry-link { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 28px; }
+  .stock-industry-link svg { display: none; }
+  .stock-concept-expand { justify-content: center; min-width: 28px; min-height: 28px; }
+  .stock-concept-expand span { display: none; }
+  .stock-concept-tile { min-height: 36px; padding: 3px; }
+  .stock-concept-tile > span { font-size: 10px; }
+  .stock-concept-tile > b { font-size: 12px; }
+  .stock-quote-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 8px; margin-top: 8px; }
+  .stock-quote-fact { gap: 2px; }
+  .stock-quote-fact dt { font-size: 10px; }
+  .stock-quote-fact dd { font-size: 11px; }
+  .stock-quote-foot { margin-top: 6px; }
+  .stock-quote-foot small:last-child { display: none; }
 }
 @media (max-width: 360px) {
-  .stock-quote-facts { column-gap: 12px; }
-  .stock-quote-fact dt { font-size: 12px; }
-  .stock-quote-fact dd { font-size: 15px; }
+  .stock-quote-profile .listing-meta a:last-child:not(:first-of-type) { display: none; }
+  .stock-quote-top { grid-template-columns: 96px minmax(0, 1fr); gap: 6px; }
+  .stock-quote-change { font-size: 11px; }
+  .stock-quote-facts { column-gap: 5px; }
+  .stock-quote-fact dd { font-size: 10px; }
 }
