@@ -45,3 +45,6 @@ lucide/dist/esm/lucide.js:
    * See the LICENSE file in the root directory of this source tree.
    *)
 */
+
+// Upward counterpart for the stock-sector disclosure control.
+window.icons.ChevronUp = ["svg", { ...window.icons.ChevronDown[1] }, [["path", { d: "m18 15-6-6-6 6" }]]];

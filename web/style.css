@@ -2368,9 +2368,10 @@ code {
   .stock-quote-profile .listing-meta { gap: 3px; flex-wrap: nowrap; }
   .stock-quote-profile .listing-meta small { font-size: 11px; }
   .stock-quote-profile .listing-meta a { font-size: 10px; min-width: 18px; padding: 0 3px; height: 18px; }
-  .stock-watch-toggle { padding: 4px; }
-  .stock-watch-toggle span { display: none; }
-  .stock-quote-top { grid-template-columns: 104px minmax(0, 1fr); gap: 8px; margin-top: 8px; align-items: start; }
+  .stock-quote-profile .stock-watch-toggle { padding: 4px 5px; gap: 3px; font-size: 10px; white-space: nowrap; flex-shrink: 0; }
+  .stock-watch-toggle svg { width: 13px; height: 13px; }
+  .stock-watch-toggle span { display: inline; }
+  .stock-quote-top { grid-template-columns: 104px minmax(0, 1fr); gap: 8px; margin-top: 8px; align-items: center; }
   .stock-quote-price strong { font-size: 32px; letter-spacing: -1px; }
   .stock-quote-change { font-size: 12px; gap: 6px; }
   .stock-industry-line { gap: 2px; font-size: 10px; margin-bottom: 2px; }

@@ -38,4 +38,13 @@ assert.match(compact,/stock-quote-facts \{ grid-template-columns: repeat\(3, min
 assert.doesNotMatch(compact,/repeat\(2, minmax\(0, 1fr\)\).*stock-quote-facts/);
 assert.match(html,/class="box stock-watch-toggle"/);
 assert.match(html,/:aria-label="moreTags/);
+const iconCtx=vm.createContext({window:{}});
+vm.runInContext(fs.readFileSync(require.resolve('../web/icons.js'),'utf8'),iconCtx);
+assert.ok(iconCtx.window.icons.ChevronDown);
+assert.ok(iconCtx.window.icons.ChevronUp,'expanded disclosure must have a renderable upward icon');
+assert.notDeepEqual(iconCtx.window.icons.ChevronUp[2],iconCtx.window.icons.ChevronDown[2]);
+assert.match(html,/moreTags\?'ChevronUp':'ChevronDown'/);
+assert.match(html,/@click="moreTags=!moreTags"/);
+assert.match(compact,/stock-watch-toggle span \{ display: inline; \}/);
+assert.match(compact,/margin-top: 8px; align-items: center;/);
 console.log('PASS: stock header formatting, colors, missing data, session consistency, equal-weight concepts and Vue template compilation.');
