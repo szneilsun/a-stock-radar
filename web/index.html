@@ -23,7 +23,7 @@
     <script src="/echarts.min.js"></script>
   </head>
   <body>
-    <div id="app" v-cloak @click="conceptOpen=false;globalSearchOpen=false;listSearchOpen=false">
+    <div id="app" v-cloak @click="sectorOpen=false;conceptOpen=false;globalSearchOpen=false;listSearchOpen=false">
       <header>
         <div class="wrap bar">
           <button class="brand" @click="go(0)"><img src="/signal.png" width="32" height="32" alt="">资金雷达</button>
@@ -376,10 +376,22 @@
             <select v-if="!tab||tab===4" class="board-select" aria-label="交易所及上市板块" :value="board" @change="changeBoard($event.target.value)">
               <option v-for="(label,id) in boards" :value="id">{{label}}</option>
             </select>
-            <select v-if="!tab||tab===4" class="sector-select" v-model="sector" aria-label="筛选板块">
-              <option value="">全部板块</option>
-              <option v-for="s in sectors">{{s}}</option>
-            </select>
+            <div class="sector-picker" v-if="!tab||tab===4" @click.stop>
+              <button type="button" class="box" :class="{picked:sector}" @click="openSectors"
+                aria-label="筛选板块" :aria-expanded="sectorOpen" aria-controls="sector-menu">
+                <span>{{sector||'全部板块'}}</span><i-c :n="sectorOpen?'ChevronUp':'ChevronDown'" :s="14"></i-c>
+              </button>
+              <div id="sector-menu" class="concept-menu" v-if="sectorOpen">
+                <input ref="sectorInput" type="search" v-model.trim="sectorQuery" placeholder="搜索板块" aria-label="搜索板块"
+                  @keydown.enter.prevent="sectorOptions.length && chooseSector(sectorOptions[0])"
+                  @keydown.esc.stop="sectorOpen=false"/>
+                <div class="concept-options">
+                  <button type="button" :class="{picked:!sector}" @click="chooseSector('')">全部板块</button>
+                  <button type="button" v-for="name in sectorOptions" :key="name" :class="{picked:sector===name}" @click="chooseSector(name)">{{name}}</button>
+                  <p v-if="!sectorOptions.length">{{sectors.length?'未找到匹配板块':'板块数据暂不可用'}}</p>
+                </div>
+              </div>
+            </div>
             <div class="concept-picker" v-if="!tab||tab===4" @click.stop>
               <button class="box" :class="{picked:concept}" @click="openConcepts" :aria-expanded="conceptOpen">
                 <span>{{concept||'全部概念'}}</span><i-c n="ChevronDown" :s="14"></i-c>

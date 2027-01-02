@@ -468,6 +468,8 @@ const app = createApp({
     metric: '涨跌幅',
     q: '',
     sector: '',
+    sectorQuery: '',
+    sectorOpen: false,
     boards,
     board: 'all',
     boardPage: false,
@@ -842,6 +844,10 @@ const app = createApp({
       return [...new Set(this.listedStocks.map((r) => r.sector).filter(Boolean))].sort((a, b) =>
         a.localeCompare(b, 'zh'),
       );
+    },
+    sectorOptions() {
+      const query = this.sectorQuery.trim().toLowerCase();
+      return this.sectors.filter((name) => name.toLowerCase().includes(query));
     },
     sectorCount() {
       return Math.min(innerWidth < 600 ? 24 : 48, this.groups.length);
@@ -1524,6 +1530,7 @@ const app = createApp({
       this.globalSearchOpen = false;
       this.panel = '';
       this.conceptOpen = false;
+      this.sectorOpen = false;
     },
     async loadConcepts() {
       try {
@@ -1542,7 +1549,20 @@ const app = createApp({
         this.toast('概念分类暂不可用');
       }
     },
+    openSectors() {
+      this.sectorOpen = !this.sectorOpen;
+      this.conceptOpen = false;
+      this.sectorQuery = '';
+      if (this.sectorOpen) this.$nextTick(() => this.$refs.sectorInput?.focus());
+    },
+    chooseSector(name) {
+      this.sector = name;
+      this.page = 1;
+      this.sectorOpen = false;
+      finishSearchViewport();
+    },
     openConcepts() {
+      this.sectorOpen = false;
       this.conceptOpen = !this.conceptOpen;
       this.conceptQuery = '';
       if (this.conceptOpen) {
@@ -2090,7 +2110,7 @@ const app = createApp({
         this.calendar = false;
         return;
       }
-      if (this.panel || this.conceptOpen) this.close();
+      if (this.panel || this.conceptOpen || this.sectorOpen) this.close();
       else if (this.code) this.backToList();
     });
   },

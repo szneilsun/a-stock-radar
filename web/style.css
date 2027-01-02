@@ -1068,17 +1068,21 @@ code {
 #list {
   overflow: visible;
 }
+.sector-picker,
 .concept-picker {
   position: relative;
 }
+.sector-picker .box,
 .concept-picker .box {
   width: 140px;
   justify-content: space-between;
 }
+.sector-picker .box span,
 .concept-picker .box span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.sector-picker .picked,
 .concept-picker .picked {
   color: var(--accent);
   background: var(--soft);
@@ -1470,6 +1474,7 @@ code {
   .tablebar {
     position: relative;
   }
+  .sector-picker,
   .concept-picker {
     position: static;
   }
@@ -1477,6 +1482,7 @@ code {
     top: calc(100% - 4px);
     right: 12px;
   }
+  .sector-picker .box,
   .concept-picker .box {
     width: 112px;
   }
@@ -1518,10 +1524,12 @@ code {
   .tablebar:has(.concept-picker) .board-select {
     grid-column: 1/4;
   }
+  .sector-picker,
   .concept-picker {
     order: 3;
     grid-column: 2/4;
   }
+  .sector-picker .box,
   .concept-picker .box {
     width: 100%;
   }
@@ -2161,8 +2169,11 @@ code {
 @media (min-width: 601px) {
   .tablebar .board-select { width: 136px; min-width: 136px; flex-shrink: 0; }
   .tablebar .sector-select { width: 180px; min-width: 180px; flex-shrink: 0; }
+  .tablebar .sector-picker,
   .tablebar .concept-picker { flex-shrink: 0; }
+  .tablebar .sector-picker .box,
   .tablebar .concept-picker .box { width: 210px; gap: 12px; }
+  .tablebar .sector-picker .box span,
   .tablebar .concept-picker .box span { min-width: 0; white-space: nowrap; }
   .tablebar .concept-picker .box svg { flex-shrink: 0; }
 }
@@ -2182,6 +2193,7 @@ code {
 :root[data-theme='dark'] .tablebar .sector-select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23c4cedc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
+.tablebar .sector-picker .box,
 .tablebar .concept-picker .box { padding-right: 16px; }
 @media (forced-colors: active) {
   .tablebar .board-select,
@@ -2395,4 +2407,17 @@ code {
   .stock-quote-change { font-size: 11px; }
   .stock-quote-facts { column-gap: 5px; }
   .stock-quote-fact dd { font-size: 10px; }
+}
+
+/* Searchable industry filter retains the native select's original footprint. */
+.tablebar .sector-picker .box { width: 180px; min-width: 0; gap: 12px; }
+.sector-picker .box span { min-width: 0; white-space: nowrap; }
+.sector-picker .box svg { flex-shrink: 0; }
+@media (max-width: 760px) {
+  .tablebar .sector-picker .box { width: 140px; }
+}
+@media (max-width: 600px) {
+  .sector-picker { order: 2; grid-column: 1/2; min-width: 0; }
+  .tablebar .sector-picker .box { width: 100%; padding-inline: 8px; gap: 6px; }
+  .sector-picker .concept-menu { width: min(250px, calc(100% - 24px)); }
 }
