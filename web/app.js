@@ -1575,9 +1575,13 @@ const app = createApp({
       this.conceptOpen = false;
     },
     related(name) {
-      this.go(0);
+      if (!name) return;
+      // Preserve the stock detail and its origin, just like industry navigation.
+      history.replaceState({ ...history.state, scroll: window.scrollY }, '', location.href);
+      history.pushState({ concept: name }, '', location.pathname);
+      this.go(0, true);
       this.chooseConcept(name);
-      this.$nextTick(() => document.getElementById('list').scrollIntoView());
+      this.$nextTick(() => document.getElementById('list')?.scrollIntoView());
     },
     changeBoard(id) {
       this.board = id;
@@ -1810,6 +1814,14 @@ const app = createApp({
           this.boardPage = false;
           this.tab = 0;
           this.pickSector({ name: history.state.industry });
+        }
+        if (!location.hash && history.state?.concept) {
+          this.board = 'all';
+          this.boardPage = false;
+          this.tab = 0;
+          this.sector = this.q = '';
+          this.page = 1;
+          this.chooseConcept(history.state.concept);
         }
         if (this.boardPage) document.title = boards[board] + ' · 个股行情';
         this.$nextTick(() => {
