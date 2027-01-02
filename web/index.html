@@ -636,7 +636,7 @@
           <span>/</span>{{isIndex?'指数详情':'个股详情'}}
           <button v-if="!isIndex" @click="openView('intelligence/'+code)">投研分析</button>
         </div>
-        <section class="profile">
+        <section class="profile" :class="{'stock-quote-profile':!isIndex}">
               <div class="line flex">
                 <h1 v-if="isIndex">{{stock.name||'指数行情'}}</h1>
                 <div v-if="isIndex" class="listing-meta"><small>{{code.toUpperCase()}}</small><span>指数</span></div>
@@ -652,7 +652,7 @@
                   >{{watch.includes(code)?'已自选':'加自选'}}
                 </button>
               </div>
-              <div class="overview-line">
+              <div v-if="isIndex" class="overview-line">
                 <div class="line flex" :class="tone(headline.pct)">
                   <strong>{{num(headline.price)}}</strong>{{pct(headline.pct)}}<small>{{headline.stamp}}</small>
                 </div>
@@ -660,11 +660,37 @@
                   <span v-for="[label,val] in priceFacts">{{label}}<b>{{val}}</b></span>
                 </div>
               </div>
-              <div class="tags" v-if="stockConcepts.length">
-                <small>相关概念</small>
-                <button v-for="name in stockConcepts.slice(0,moreTags?undefined:6)" @click="related(name)">{{name}}</button>
-                <button v-if="stockConcepts.length>6" class="more-tags" @click="moreTags=!moreTags">{{moreTags?'收起':'+'+(stockConcepts.length-6)}}</button>
-              </div>
+              <template v-else>
+                <div class="stock-quote-top">
+                  <div class="stock-quote-price" :class="tone(headline.pct)">
+                    <strong>{{num(headline.price)}}</strong>
+                    <div class="stock-quote-change"><span>{{signed(stockHeaderQuote.change)}}</span><span>{{pct(headline.pct)}}</span></div>
+                  </div>
+                  <div class="stock-quote-context">
+                    <div class="stock-industry-line">
+                      <button v-if="stockHeaderIndustry" class="stock-industry-link" @click="go(0);pickSector(stockHeaderIndustry)" title="查看行业股票；涨跌为有效成交股票的等权平均，非官方指数">
+                        所属行业：{{stockHeaderIndustry.name}} <span :class="tone(stockHeaderIndustry.pct)">{{pct(stockHeaderIndustry.pct)}}</span><i-c n="ChevronRight" :s="15"></i-c>
+                      </button>
+                      <span v-else class="stock-industry-empty">所属行业：—</span>
+                      <button v-if="stockHeaderConcepts.length>2" class="stock-concept-expand" @click="moreTags=!moreTags" :aria-expanded="moreTags" aria-controls="stock-header-concepts">
+                        {{moreTags?'收起所属板块':'查看所属板块'}}<i-c :n="moreTags?'ChevronUp':'ChevronDown'" :s="16"></i-c>
+                      </button>
+                    </div>
+                    <div v-if="stockHeaderConcepts.length" id="stock-header-concepts" class="stock-concept-grid">
+                      <button v-for="group in stockHeaderConcepts.slice(0,moreTags?undefined:2)" :key="group.name" class="stock-concept-tile" :class="tone(group.pct)" @click="related(group.name)" :title="group.name+' · '+group.count+' 只有效成交股票等权涨跌，非官方板块指数'">
+                        <span>{{group.name}}</span><b>{{pct(group.pct)}}</b>
+                      </button>
+                    </div>
+                    <div v-else class="stock-concept-empty">{{conceptDate?'暂无关联概念':'关联概念暂不可用'}}</div>
+                  </div>
+                </div>
+                <dl class="stock-quote-facts">
+                  <div v-for="fact in stockHeaderFacts" :key="fact.label" class="stock-quote-fact">
+                    <dt>{{fact.label}}</dt><dd :class="fact.tone">{{fact.value}}</dd>
+                  </div>
+                </dl>
+                <div class="stock-quote-foot"><small>行情时间 {{headline.stamp||'—'}}</small><small>板块涨跌 · 有效成交股票等权平均</small></div>
+              </template>
         </section>
         <section v-if="!isIndex&&!code.startsWith('920')" class="formula-bar">
           <small>{{formulaError||signalNow.dark_source==='本地公式·待核验'&&'暗盘估算 v3'||signalNow.dark_source||'本地公式 · 待核验'}}<br>{{selected||data.day}} · 不复权</small>

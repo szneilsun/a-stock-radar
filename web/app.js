@@ -606,6 +606,66 @@ const app = createApp({
     stockConcepts() {
       return this.groupsByCode[this.code] || [];
     },
+    stockHeaderQuote() {
+      const date = this.minutes?.date || this.selected || this.data.day;
+      const quoteDate = String(this.stock.asof || this.data.asof || this.data.day || '').slice(0, 10);
+      const quote = !date || quoteDate === date ? this.stock : {};
+      const bar = this.bars.at(-1);
+      const latest = bar?.date === date ? bar : null;
+      const previous = this.minutes?.previous ?? quote.previous;
+      const price = this.headline.price;
+      return {
+        previous,
+        change: Number.isFinite(price) && Number.isFinite(previous) && previous > 0
+          ? price - previous : quote.change,
+        open: quote.open ?? latest?.open,
+        high: quote.high ?? latest?.high,
+        low: quote.low ?? latest?.low,
+        volume: quote.volume,
+        amount: quote.amount,
+        turnover: quote.turnover,
+        totalCap: quote.totalCap,
+        pe: quote.pe,
+      };
+    },
+    stockHeaderFacts() {
+      const q = this.stockHeaderQuote;
+      const priceTone = value => Number.isFinite(value) && Number.isFinite(q.previous) && q.previous > 0
+        ? tone(value - q.previous) : '';
+      return [
+        { label: '今开', value: num(q.open), tone: priceTone(q.open) },
+        { label: '最高', value: num(q.high), tone: priceTone(q.high) },
+        { label: '成交量', value: q.volume == null ? '—' : money(q.volume) + '手' },
+        { label: '昨收', value: num(q.previous) },
+        { label: '最低', value: num(q.low), tone: priceTone(q.low) },
+        { label: '成交额', value: money(q.amount) },
+        { label: '市盈率', value: num(q.pe) },
+        { label: '换手率', value: num(q.turnover, '%') },
+        { label: '总市值', value: money(q.totalCap) },
+      ];
+    },
+    stockHeaderIndustry() {
+      const name = this.stock.sector;
+      if (!name || ['其他', '未分类', '未知'].includes(name)) return null;
+      return { name, pct: this.groups.find(group => group.name === name)?.pct };
+    },
+    stockHeaderConcepts() {
+      const names = this.stockConcepts;
+      const sums = new Map(names.map(name => [name, { sum: 0, count: 0 }]));
+      // Same scope as the market heatmap: valid traded quotes, equal-weight mean.
+      for (const row of this.priced) {
+        for (const name of this.groupsByCode[row.code] || []) {
+          const group = sums.get(name);
+          if (!group || !Number.isFinite(row.pct)) continue;
+          group.sum += row.pct;
+          group.count++;
+        }
+      }
+      return names.map(name => {
+        const group = sums.get(name);
+        return { name, pct: group.count ? group.sum / group.count : null, count: group.count };
+      });
+    },
     priceFacts() {
       const bar = this.bars.at(-1);
       const latest = bar?.date === (this.selected || this.minutes?.date || this.data.day) ? bar : null;
