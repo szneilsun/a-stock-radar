@@ -1500,7 +1500,7 @@ const app = createApp({
           nav.scrollLeft += item.left - box.left + (item.width - box.width) / 2;
       });
     },
-    go(i) {
+    go(i, preserveHistory = false) {
       this.usMarketView = false;
       this.hongKong = false;
       if (i === 4) return this.openView('watch');
@@ -1508,7 +1508,7 @@ const app = createApp({
       this.boardPage = false;
       this.board = 'all';
       if (this.code || this.reading || this.shortView || this.cloud || location.hash) {
-        history.replaceState(null, '', location.pathname);
+        if (!preserveHistory) history.replaceState(null, '', location.pathname);
         this.code = '';
         this.f10Open = false;
         this.reading = this.shortView = this.cloud = false;
@@ -1596,8 +1596,10 @@ const app = createApp({
     },
     openIndustry(name) {
       if (!name) return;
-      // Capture the detail's industry before go() clears code and stock state.
-      this.go(0);
+      // Keep the detail entry so Back returns to this stock, not its source list.
+      history.replaceState({ ...history.state, scroll: window.scrollY }, '', location.href);
+      history.pushState({ industry: name }, '', location.pathname);
+      this.go(0, true);
       this.pickSector({ name });
     },
     pickSector({ name }) {
@@ -1803,6 +1805,12 @@ const app = createApp({
           }
         } else if (wasBoard) this.board = 'all';
         this.routeMarket();
+        if (!location.hash && history.state?.industry) {
+          this.board = 'all';
+          this.boardPage = false;
+          this.tab = 0;
+          this.pickSector({ name: history.state.industry });
+        }
         if (this.boardPage) document.title = boards[board] + ' · 个股行情';
         this.$nextTick(() => {
           if (this.$refs.indexRows) this.$refs.indexRows.scrollTop = this.indexScroll;
