@@ -704,13 +704,6 @@
                 <div class="stock-quote-foot" title="板块涨跌为有效成交股票等权平均，非官方板块指数"><small>行情时间 {{headline.stamp||'—'}}</small><small>板块涨跌 · 有效成交股票等权平均</small></div>
               </template>
         </section>
-        <section v-if="!isIndex&&!code.startsWith('920')" class="formula-bar">
-          <small>{{formulaError||signalNow.dark_source==='本地公式·待核验'&&'暗盘估算 v3'||signalNow.dark_source||'本地公式 · 待核验'}}<br>{{selected||data.day}} · 不复权</small>
-          <div v-for="k in ['dark','dark3','dark5','activity','gs','power']" :key="k">
-            <small>{{formulaLabels[k]}}</small><b :class="color(signalNow,k)">{{format(signalNow,k)}}</b>
-          </div>
-          <div><small>机构标记</small><b>{{signalNow.monster?'妖':signalNow.monster===false?'无':'—'}}</b></div>
-        </section>
         <div class="charts-row single">
           <section class="price-chart">
             <div class="chart-tabs">
@@ -795,6 +788,13 @@
         <stock-funds v-if="!isIndex&&!selected&&!code.startsWith('920')" :key="code" :code="code" :auto="auto"
           :daily="chartMode==='day'" @flows="fundHistory=$event"></stock-funds>
         <chip-panel v-if="!isIndex&&bars.length" :bars="bars" :code="code"></chip-panel>
+        <section v-if="!isIndex&&!code.startsWith('920')" class="formula-bar">
+          <small>{{formulaError||signalNow.dark_source==='本地公式·待核验'&&'暗盘估算 v3'||signalNow.dark_source||'本地公式 · 待核验'}}<br>{{selected||data.day}} · 不复权</small>
+          <div v-for="k in ['dark','dark3','dark5','activity','gs','power']" :key="k">
+            <small>{{formulaLabels[k]}}</small><b :class="color(signalNow,k)">{{format(signalNow,k)}}</b>
+          </div>
+          <div><small>机构标记</small><b>{{signalNow.monster?'妖':signalNow.monster===false?'无':'—'}}</b></div>
+        </section>
         <div class="research-row">
           <section>
             <div class="line cap"><h2>相关新闻</h2><div class="push"></div><small>{{news.stale?'缓存 · ':''}}{{news.at||''}}</small>

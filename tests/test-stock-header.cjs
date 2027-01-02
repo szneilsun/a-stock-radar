@@ -35,6 +35,12 @@ const template=html.slice(html.indexOf('<div id="app"'),html.indexOf('<script sr
 const errors=[];vueCtx.Vue.compile(template,{decodeEntities:value=>value,onError:error=>errors.push(error)});
 assert.equal(errors.length,0,errors.map(error=>error.message).join('\n'));
 assert.match(html,/v-if="isIndex" class="overview-line"/);
+// The estimated dark-funds summary follows chip distribution, not the quote header.
+assert.equal((html.match(/class="formula-bar"/g)||[]).length,1);
+assert.match(html,/<chip-panel[^>]*><\/chip-panel>\s*<section v-if="!isIndex&&!code.startsWith\('920'\)" class="formula-bar">/);
+assert.ok(html.indexOf('class="charts-row single"') < html.indexOf('class="formula-bar"'));
+assert.ok(html.indexOf('class="formula-bar"') < html.indexOf('class="research-row"'));
+
 const css=fs.readFileSync(require.resolve('../web/style.css'),'utf8');
 const compact=css.slice(css.indexOf('/* Compact A-share'));
 assert.match(compact,/grid-template-columns: 104px minmax\(0, 1fr\)/);
